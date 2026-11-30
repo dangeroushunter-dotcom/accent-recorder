@@ -228,7 +228,7 @@
    "students"
   ]
  },
- "_本番の文": "s1〜s8（s3 を除く）は Rainbow Passage と Speech Accent Archive の文。s9〜s24 は、発音項目ごとの判定する単語が 6 語以上になるように、VCTK の文から 2026_1130 のルールで選んだ文（イングランドの話者が読んだ・5〜14 語・2 つ入りの単語と固有名詞を含まない・足りない発音項目から順に、まだ使っていない単語 → 短い文 → ABC 順）。s3 は判定する単語がないので外した",
+ "_本番の文": "s1〜s8（s3 を除く）は Please call Stella（Speech Accent Archive）と Rainbow Passage の文。VCTK の話者のほぼ全員（英 約 30 人・米 約 20 人）が読んでいる。s9〜s23 は、発音項目ごとの判定する単語が 6 語以上になるように、VCTK の文から 2026_1130 のルールで選んだ文：イングランドとアメリカの両方の話者が読んだ・5〜14 語・2 つ入りの単語と固有名詞を含まない・足りない発音項目から順に、まだ使っていない単語 → 英米の少ない方の読んだ人数が多い → 短い → ABC 順。どの文も英米の母語話者の録音があるので、判定が正しく分かれるかを、その録音で確かめられる。s3 は判定する単語がないので外した",
  "test": [
   {
    "id": "s1",
@@ -260,86 +260,81 @@
   },
   {
    "id": "s9",
-   "text": "I knew he was good.",
-   "source": "VCTK p278_155"
+   "text": "He's delighted, too, with the new premises.",
+   "source": "VCTK（英 3 人・米 3 人が読んだ文）"
   },
   {
    "id": "s10",
-   "text": "I suggest a new plan.",
-   "source": "VCTK p231_197"
+   "text": "We knew nothing about it.",
+   "source": "VCTK（英 4 人・米 2 人が読んだ文）"
   },
   {
    "id": "s11",
-   "text": "It is pretty bad news.",
-   "source": "VCTK p259_460"
+   "text": "All will be revealed in due course.",
+   "source": "VCTK（英 2 人・米 2 人が読んだ文）"
   },
   {
    "id": "s12",
-   "text": "All will be revealed in due course.",
-   "source": "VCTK p244_241"
+   "text": "It is really good news.",
+   "source": "VCTK（英 1 人・米 1 人が読んだ文）"
   },
   {
    "id": "s13",
-   "text": "But during the bid process, that changed completely.",
-   "source": "VCTK p243_070"
+   "text": "The partnership was set up during the summer.",
+   "source": "VCTK（英 9 人・米 1 人が読んだ文）"
   },
   {
    "id": "s14",
-   "text": "It brought in new management.",
-   "source": "VCTK p236_388"
+   "text": "It's not a new concept in jazz.",
+   "source": "VCTK（英 2 人・米 2 人が読んだ文）"
   },
   {
    "id": "s15",
-   "text": "Getting this right is essential.",
-   "source": "VCTK p287_201"
+   "text": "Yet the data is compelling.",
+   "source": "VCTK（英 5 人・米 1 人が読んだ文）"
   },
   {
    "id": "s16",
-   "text": "Is there a waiting list?",
-   "source": "VCTK p230_397"
+   "text": "I am still waiting for a reply.",
+   "source": "VCTK（英 3 人・米 1 人が読んだ文）"
   },
   {
    "id": "s17",
-   "text": "They have created a business.",
-   "source": "VCTK p267_361"
+   "text": "The shooting created panic in the street.",
+   "source": "VCTK（英 1 人・米 1 人が読んだ文）"
   },
   {
    "id": "s18",
-   "text": "Yet the data is compelling.",
-   "source": "VCTK p254_390"
+   "text": "Little is known about them.",
+   "source": "VCTK（英 2 人・米 1 人が読んだ文）"
   },
   {
    "id": "s19",
-   "text": "Her political persuasion is no secret.",
-   "source": "VCTK p268_259"
+   "text": "The release attracted little attention.",
+   "source": "VCTK（英 1 人・米 1 人が読んだ文）"
   },
   {
    "id": "s20",
-   "text": "Classes must be reduced by half.",
-   "source": "VCTK p231_467"
+   "text": "It can't just be a cynical marketing exercise.",
+   "source": "VCTK（英 3 人・米 3 人が読んだ文）"
   },
   {
    "id": "s21",
-   "text": "He has seen the past.",
-   "source": "VCTK p232_367"
+   "text": "I didn't play well last year.",
+   "source": "VCTK（英 4 人・米 2 人が読んだ文）"
   },
   {
    "id": "s22",
-   "text": "It wasn't possible to relax.",
-   "source": "VCTK p268_129"
+   "text": "I wouldn't want to miss that chance.",
+   "source": "VCTK（英 2 人・米 2 人が読んだ文）"
   },
   {
    "id": "s23",
-   "text": "He will just go on doing his job.",
-   "source": "VCTK p243_317"
-  },
-  {
-   "id": "s24",
-   "text": "However, the following year the cancer returned.",
-   "source": "VCTK p244_030"
+   "text": "It was a lot of hard work, but it wasn't difficult.",
+   "source": "VCTK（英 1 人・米 2 人が読んだ文）"
   }
  ],
- "_グループ": "協力者を A・B に分け、練習する本番の単語を入れ替える（単語の難しさで結果が偏らないように）。ここにない本番の単語は、どちらのグループでも練習しない。YOD は判定が不安定（正解率 0.70）なので練習の対象にしない（結果は参考として表示する）",
+ "_グループ": "協力者を A・B に分け、練習する本番の単語を入れ替える（単語の難しさで結果が偏らないように）。ここにない本番の単語は、どちらのグループでも練習しない。B の T は、本番の T の単語のうち little（A）の次に学習データに多い waiting。YOD は判定が不安定（正解率 0.70）なので練習の対象にしない（結果は参考として表示する）",
  "practice_words": {
   "A": {
    "BATH": "ask",
@@ -351,7 +346,7 @@
    "BATH": "path",
    "LOT": "not",
    "R": "first",
-   "T": "getting"
+   "T": "waiting"
   }
  },
  "_練習文": "現象ごとに、①練習する本番の単語を含む文 1 つ、②本番にない同じ音の単語を含む文 n_other 個。練習する単語がない現象（YOD）は練習文を作らない",
@@ -366,7 +361,7 @@
    "brother": "My brother lives in a small town.",
    "first": "This was the first time I saw it.",
    "little": "We need a little more time to decide.",
-   "getting": "We are getting ready to go."
+   "waiting": "We are waiting for the bus."
   },
   "other": {
    "BATH": [

@@ -127,6 +127,7 @@ TEST_WORDS = {t["w"] for s in TEST for t in s["targets"]}                     # 
 TEST_WORDS_BY_PH = {ph: sorted({t["w"] for s in TEST for t in s["targets"] if ph in t["ph"]}) for ph in PHENOMENA}
 ITEM_BY_ID = {s["id"]: dict(s, kind="test") for s in TEST}
 PRACTICE = {}      # グループ → 現象 → [練習文, …]（起動時に build_practice で作る）
+PROPER_WORDS = set()   # 固有名詞とみなす単語（VCTK の文の途中で 9 割より多く大文字で始まる単語。起動時に scan_vctk で作る）
 REFS = {}          # 練習文の id → {"uk": [音声ファイル, …], "us": […]}
 
 
@@ -301,7 +302,9 @@ def score_recording(item, x, sr, target):
 #   ① 練習する本番の単語を含む文      … グループ（A / B）ごとに、items.json の practice_words の単語
 #   ② 本番にない同じ音の単語を含む文  … n_other 個（BATH は items.json の fixed_other）
 #   どちらも、本番の文そのものと、練習しない本番の単語（どの現象でも）を含む文は使わない
-#   選ぶ順番：英米で少ない方の読んだ人数が多い → 英米の合計が多い → その音の単語が多い → 短い
+#   英米どちらの話者も読んでいる文を使う（判定が正しく分かれるかを、母語話者の録音で確かめられるように）。
+#   そういう文が 1 つもないときだけ、片方だけが読んだ文を使い、起動時に「注意」と表示する
+#   選ぶ順番：英米で少ない方の読んだ人数が多い → イギリスのお手本がある → 英米の合計が多い → その音の単語が多い → 短い
 # ================================================================
 def scan_vctk():
     """VCTK の全部の文 → {正規化した文: {"text", "uk": [音声], "us": [音声]}}。VCTK がなければ空"""
@@ -317,14 +320,21 @@ def scan_vctk():
             if len(p) >= 4:
                 accent[p[0] if not p[0][0].isdigit() else "p" + p[0]] = p[3]
     sents = {}
+    cap, tot = {}, {}
     for txt in sorted((VCTK_DIR / "txt").glob("*/*.txt")):
         acc = {"English": "uk", "American": "us"}.get(accent.get(txt.parent.name))
         text = clean_text(txt.read_text(encoding="utf-8").strip())
+        for w in re.findall(r"[A-Za-z']+", text)[1:]:
+            k = w.lower()
+            tot[k] = tot.get(k, 0) + 1
+            cap[k] = cap.get(k, 0) + w[0].isupper()
         d = sents.setdefault(normalize(text), {"text": text, "uk": [], "us": [], "spk": set()})
         audio = VCTK_DIR / "wav48_silence_trimmed" / txt.parent.name / f"{txt.stem}_mic1.flac"
         if acc and audio.exists() and txt.parent.name not in d["spk"]:
             d[acc].append(audio)
             d["spk"].add(txt.parent.name)
+    PROPER_WORDS.clear()
+    PROPER_WORDS.update(w for w in tot if w != "i" and cap[w] / tot[w] > 0.9)
     print(f"VCTK：{len(sents)} 種類の文を読みました")
     return sents
 
@@ -334,7 +344,8 @@ def usable(norm, text):
     ws = re.findall(r"[A-Za-z']+", text)
     return (5 <= n <= 16 and norm not in TEST_NORM
             and not re.search(r"[0-9\-–—]", text)            # 数字やハイフンを含む文は、学習と同じく使わない
-            and not any(w[0].isupper() for w in ws[1:] if w != "I"))   # 固有名詞（文の途中の大文字）を含む文も使わない（本番の文と同じ）
+            and not any(w[0].isupper() for w in ws[1:] if w != "I")      # 固有名詞（文の途中の大文字）を含む文も使わない（本番の文と同じ）
+            and not any(w.lower() in PROPER_WORDS for w in ws))         # 文の最初の固有名詞（Aberdeen など）も
 
 
 def clean_text(text):
@@ -388,6 +399,8 @@ def build_practice():
                         if best is None or k < best[0]:
                             best = (k, norm, d)
                 if best:
+                    if not (best[2]["uk"] and best[2]["us"]):
+                        print(f"注意：{group} の {ph}（{w}）は、英米どちらの話者も読んでいる練習文がないので、片方だけの文を使います")
                     add(group, ph, "p", best[2]["text"], best[2], word=w)
                 else:
                     add(group, ph, "p", ITEMS["fallback"]["practiced"][w], None, word=w)
@@ -409,6 +422,8 @@ def build_practice():
                 picked = [c for c in cand[:ITEMS["n_other"]]]
                 if picked:
                     for _, norm, d in picked:
+                        if not (d["uk"] and d["us"]):
+                            print(f"注意：{group} の {ph} の②は、英米どちらの話者も読んでいる練習文がないので、片方だけの文を使います")
                         add(group, ph, "o", d["text"], d)
                 else:
                     for text in ITEMS["fallback"]["other"].get(ph, [])[:ITEMS["n_other"]]:
