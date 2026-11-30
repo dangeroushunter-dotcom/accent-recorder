@@ -68,8 +68,9 @@ https://dangeroushunter-dotcom.github.io/accent-recorder/?server=https://xxxx.tr
 
 ## 実験のしくみ
 
-- 協力者は ID から自動で A・B のグループに分かれる（リンクに `&group=A` を付けると指定できる）
-- グループごとに、練習する本番の単語を入れ替える（items.json の `practice_words`）
+- 協力者は全員グループ A（2026_1201 から。協力者が少ないので、A・B で練習する単語を入れ替えるのをやめた）
+  - 同じ音を練習する人は、全員同じ単語（items.json の `practice_words` の A）・同じ文で練習する
+  - items.json の B の設定は残してあるが、使わない（index.html の `groupOf` が常に A を返す）
 - 練習文は、サーバーが起動したときに VCTK から自動で選ぶ（起動時に一覧が表示される）
   - ① 練習する本番の単語を含む文 ／ ② 本番にない同じ音の単語を含む文
 - 最後の画面と `events.jsonl` に、「練習した単語」「練習していない単語」「練習していない音」ごとの変化を出す

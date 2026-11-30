@@ -194,12 +194,11 @@ function tokens(text) {
 
 // ---- 状態 ----
 let ITEMS = null, pid = "", target = "uk", group = "A", unsaved = false;
-// グループ（A / B）：練習する本番の単語を入れ替える。リンクの ?group= で指定、なければ ID から決める
+// グループ：2026_1201 から全員 A（協力者が少ないので、練習する単語を入れ替えない）
+//   同じ音を練習する人は、全員同じ単語・同じ文で練習する。リンクの ?group= も使わない
+//   （途中で保存した人は、保存したときのグループのまま続く）
 function groupOf(id) {
-  const g = (params.get("group") || "").toUpperCase();
-  if (g === "A" || g === "B") return g;
-  let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return h % 2 === 0 ? "A" : "B";
+  return "A";
 }
 const S = {
   pre:  { n: 0, attempt: {}, result: {}, busy: {}, err: {} },
