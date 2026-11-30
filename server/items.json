@@ -1,0 +1,386 @@
+{
+ "_説明": "読む文の定義。対象語は書かない：サーバーが train_vocab と find_targets の規則で自動で決める。train_vocab は 2026_1130 に辞書のルールで選び直した対象語のうち、発音項目を 1 つだけ含む 180 語（学習に使った単語と同じ）。練習文は、サーバーが起動したときに VCTK から自動で選ぶ（VCTK がないときは fallback の文を使う）。",
+ "phenomena": [
+  "BATH",
+  "LOT",
+  "R",
+  "T",
+  "YOD"
+ ],
+ "names": {
+  "BATH": "a の音（ask, path, passed）",
+  "LOT": "o の音（common, not）",
+  "R": "母音の後ろの r（brother, first）",
+  "T": "母音と弱い母音にはさまれた t（city, little）",
+  "YOD": "new, due の「ュ」（参考）"
+ },
+ "tips": {
+  "BATH": {
+   "uk": "口を縦に大きく開けて、長い「アー」と言う（father の a と同じ音）。afternoon →「アーフタヌーン」、can't →「カーント」",
+   "us": "口を横に引いて「エァ」と言う（cat の a と同じ音）。afternoon →「エァフタヌーン」、can't →「キャント」"
+  },
+  "LOT": {
+   "uk": "唇を丸めて、短く「オ」と言う。not →「ノット」、raindrops →「レインドロップス」",
+   "us": "唇を丸めずに、口を縦に大きく開けて「アー」と言う。not →「ナット」、raindrops →「レインドラップス」"
+  },
+  "R": {
+   "uk": "r は発音しない。舌を動かさず、前の母音を伸ばすだけ。more →「モー」、there →「ゼア」",
+   "us": "舌先を少し奥に引いて、r の響きを付ける。more →「モァr」、there →「ゼァr」"
+  },
+  "T": {
+   "uk": "舌先を歯の裏に付けて、はっきり「t」と言う。Aristotle →「アリストトゥル」",
+   "us": "舌先で軽くはじいて、「ラ」に近い音にする。Aristotle →「アリスタドゥル」"
+  },
+  "YOD": {
+   "uk": "「ュ」を入れて言う。tune →「テューン」",
+   "us": "「ュ」を入れずに言う。tune →「トゥーン」"
+  }
+ },
+ "train_vocab": {
+  "BATH": [
+   "advantage",
+   "ask",
+   "asked",
+   "branch",
+   "can't",
+   "castle",
+   "chance",
+   "class",
+   "classes",
+   "command",
+   "dance",
+   "example",
+   "fast",
+   "glass",
+   "grass",
+   "half",
+   "last",
+   "pass",
+   "passed",
+   "past",
+   "path",
+   "plant"
+  ],
+  "LOT": [
+   "body",
+   "box",
+   "college",
+   "common",
+   "god",
+   "got",
+   "hot",
+   "job",
+   "lot",
+   "model",
+   "not",
+   "novel",
+   "on",
+   "population",
+   "possible",
+   "problem",
+   "product",
+   "project",
+   "rock",
+   "shop",
+   "stop",
+   "top",
+   "upon",
+   "want",
+   "wasn't"
+  ],
+  "R": [
+   "air",
+   "airport",
+   "another",
+   "appeared",
+   "art",
+   "award",
+   "before",
+   "board",
+   "born",
+   "brother",
+   "car",
+   "card",
+   "care",
+   "center",
+   "church",
+   "clear",
+   "considered",
+   "covered",
+   "cylinder",
+   "dark",
+   "department",
+   "door",
+   "earlier",
+   "early",
+   "earth",
+   "entire",
+   "ever",
+   "far",
+   "father",
+   "features",
+   "fire",
+   "first",
+   "floor",
+   "form",
+   "formed",
+   "former",
+   "four",
+   "further",
+   "girl",
+   "government",
+   "guitar",
+   "hard",
+   "heard",
+   "heart",
+   "here",
+   "horse",
+   "hours",
+   "however",
+   "important",
+   "information",
+   "international",
+   "large",
+   "learn",
+   "major",
+   "mark",
+   "member",
+   "members",
+   "merchant",
+   "more",
+   "morning",
+   "mother",
+   "near",
+   "nearby",
+   "never",
+   "north",
+   "number",
+   "other",
+   "others",
+   "paper",
+   "park",
+   "part",
+   "parts",
+   "person",
+   "player",
+   "power",
+   "research",
+   "returned",
+   "river",
+   "search",
+   "serve",
+   "served",
+   "service",
+   "services",
+   "short",
+   "shortly",
+   "similar",
+   "sister",
+   "source",
+   "southern",
+   "star",
+   "start",
+   "support",
+   "teacher",
+   "term",
+   "third",
+   "together",
+   "treasure",
+   "turn",
+   "under",
+   "understand",
+   "version",
+   "war",
+   "western",
+   "where",
+   "word",
+   "words",
+   "work",
+   "worked",
+   "working",
+   "works",
+   "world",
+   "year",
+   "years"
+  ],
+  "T": [
+   "city",
+   "community",
+   "created",
+   "data",
+   "getting",
+   "little",
+   "meeting",
+   "metal",
+   "political",
+   "sitting",
+   "title",
+   "waiting"
+  ],
+  "YOD": [
+   "due",
+   "during",
+   "knew",
+   "new",
+   "news",
+   "produced",
+   "student",
+   "students"
+  ]
+ },
+ "_本番の文": "s1〜s8（s3 を除く）は Rainbow Passage と Speech Accent Archive の文。s9〜s24 は、発音項目ごとの判定する単語が 6 語以上になるように、VCTK の文から 2026_1130 のルールで選んだ文（イングランドの話者が読んだ・5〜14 語・2 つ入りの単語と固有名詞を含まない・足りない発音項目から順に、まだ使っていない単語 → 短い文 → ABC 順）。s3 は判定する単語がないので外した",
+ "test": [
+  {
+   "id": "s1",
+   "text": "Ask her to bring these things with her from the store."
+  },
+  {
+   "id": "s2",
+   "text": "Six spoons of fresh snow peas, five thick slabs of blue cheese, and maybe a snack for her brother Bob."
+  },
+  {
+   "id": "s4",
+   "text": "These take the shape of a long round arch, with its path high above, and its two ends apparently beyond the horizon."
+  },
+  {
+   "id": "s5",
+   "text": "The Norsemen considered the rainbow as a bridge over which the gods passed from earth to their home in the sky."
+  },
+  {
+   "id": "s6",
+   "text": "Since then physicists have found that it is not reflection, but refraction by the raindrops which causes the rainbows."
+  },
+  {
+   "id": "s7",
+   "text": "If the red of the second bow falls upon the green of the first, the result is to give a bow with an abnormally wide yellow band, since red and green light when mixed form yellow."
+  },
+  {
+   "id": "s8",
+   "text": "This is a very common type of bow, one showing mainly red and yellow, with little or no green or blue."
+  },
+  {
+   "id": "s9",
+   "text": "I knew he was good.",
+   "source": "VCTK p278_155"
+  },
+  {
+   "id": "s10",
+   "text": "I suggest a new plan.",
+   "source": "VCTK p231_197"
+  },
+  {
+   "id": "s11",
+   "text": "It is pretty bad news.",
+   "source": "VCTK p259_460"
+  },
+  {
+   "id": "s12",
+   "text": "All will be revealed in due course.",
+   "source": "VCTK p244_241"
+  },
+  {
+   "id": "s13",
+   "text": "But during the bid process, that changed completely.",
+   "source": "VCTK p243_070"
+  },
+  {
+   "id": "s14",
+   "text": "It brought in new management.",
+   "source": "VCTK p236_388"
+  },
+  {
+   "id": "s15",
+   "text": "Getting this right is essential.",
+   "source": "VCTK p287_201"
+  },
+  {
+   "id": "s16",
+   "text": "Is there a waiting list?",
+   "source": "VCTK p230_397"
+  },
+  {
+   "id": "s17",
+   "text": "They have created a business.",
+   "source": "VCTK p267_361"
+  },
+  {
+   "id": "s18",
+   "text": "Yet the data is compelling.",
+   "source": "VCTK p254_390"
+  },
+  {
+   "id": "s19",
+   "text": "Her political persuasion is no secret.",
+   "source": "VCTK p268_259"
+  },
+  {
+   "id": "s20",
+   "text": "Classes must be reduced by half.",
+   "source": "VCTK p231_467"
+  },
+  {
+   "id": "s21",
+   "text": "He has seen the past.",
+   "source": "VCTK p232_367"
+  },
+  {
+   "id": "s22",
+   "text": "It wasn't possible to relax.",
+   "source": "VCTK p268_129"
+  },
+  {
+   "id": "s23",
+   "text": "He will just go on doing his job.",
+   "source": "VCTK p243_317"
+  },
+  {
+   "id": "s24",
+   "text": "However, the following year the cancer returned.",
+   "source": "VCTK p244_030"
+  }
+ ],
+ "_グループ": "協力者を A・B に分け、練習する本番の単語を入れ替える（単語の難しさで結果が偏らないように）。ここにない本番の単語は、どちらのグループでも練習しない。YOD は判定が不安定（正解率 0.70）なので練習の対象にしない（結果は参考として表示する）",
+ "practice_words": {
+  "A": {
+   "BATH": "ask",
+   "LOT": "common",
+   "R": "brother",
+   "T": "little"
+  },
+  "B": {
+   "BATH": "path",
+   "LOT": "not",
+   "R": "first",
+   "T": "getting"
+  }
+ },
+ "_練習文": "現象ごとに、①練習する本番の単語を含む文 1 つ、②本番にない同じ音の単語を含む文 n_other 個。練習する単語がない現象（YOD）は練習文を作らない",
+ "n_other": 1,
+ "fallback": {
+  "_説明": "VCTK が見つからないとき（試運転など）に使う文。お手本はない",
+  "practiced": {
+   "ask": "Can I ask you a question about it?",
+   "path": "We walked along the path by the river.",
+   "common": "It is a very common problem in this city.",
+   "not": "I am not sure what you mean.",
+   "brother": "My brother lives in a small town.",
+   "first": "This was the first time I saw it.",
+   "little": "We need a little more time to decide.",
+   "getting": "We are getting ready to go."
+  },
+  "other": {
+   "BATH": [
+    "We walked fast across the grass."
+   ],
+   "LOT": [
+    "He got a lot of rest."
+   ],
+   "R": [
+    "The park is near the north gate."
+   ],
+   "T": [
+    "The city is busy at night."
+   ]
+  }
+ }
+}
