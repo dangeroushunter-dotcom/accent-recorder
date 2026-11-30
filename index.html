@@ -318,7 +318,7 @@ $("b-start").addEventListener("click", async () => {
   $("b-start").disabled = true;
   try {
     if (!ctx) await initMic();
-    if (ctx.state === "suspended") await ctx.resume();
+    if (ctx.state !== "running") await Promise.race([ctx.resume().catch(() => {}), new Promise(r => setTimeout(r, 1000))]);
     pid = id; target = t.value; group = groupOf(id);
     const d = loadSaved(id);
     if (d && d.finished) {
@@ -346,7 +346,12 @@ $("b-start").addEventListener("click", async () => {
 });
 
 // ---- マイク ----
-let ctx = null, sr = 48000, level = 0, recording = false, chunks = [], recStart = 0, onStop = null;
+let ctx = null, sr = 48000, level = 0, recording = false, chunks = [], recStart = 0, onStop = null, ticks = 0;
+// スマホ（特に iPhone）では、音声の処理（AudioContext）が止まった状態になることがある。
+// 止まっているとマイクの音が 1 つも届かず、「録音が短すぎた」になるので、画面を押したときに動かし直す
+function wakeAudio() { if (ctx && ctx.state !== "running") ctx.resume().catch(() => {}); }
+document.addEventListener("touchend", wakeAudio, { passive: true });
+document.addEventListener("click", wakeAudio);
 async function initMic() {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: {
     channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
@@ -355,6 +360,7 @@ async function initMic() {
   const source = ctx.createMediaStreamSource(stream);
   const proc = ctx.createScriptProcessor(4096, 1, 1);
   proc.onaudioprocess = e => {
+    ticks++;
     const x = e.inputBuffer.getChannelData(0);
     let m = 0;
     for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); if (a > m) m = a; }
@@ -415,6 +421,7 @@ function refreshScreen() {
 
 function startRec(button, msgEl, done, box) {
   stopPlay();
+  wakeAudio();                              // 録音ボタンを押した瞬間に、止まっていた音声を動かし直す
   chunks = []; recording = true; recStart = performance.now(); onStop = { button, msgEl, done, box };
   button.textContent = "■ 停止する";
   setMsg(msgEl, "録音中…　1 秒待ってから読み始めてください");
@@ -434,7 +441,14 @@ function stopRec() {
   let o = 0; for (const c of chunks) { x.set(c, o); o += c.length; }
   chunks = [];
   const sec = len / sr;
-  if (sec < 1) { setMsg(msgEl, "録音が短すぎたので、送りませんでした", "warn"); return; }
+  if (len === 0) {                          // マイクの音が 1 つも届いていない（音声の処理が止まっている）
+    wakeAudio();
+    setMsg(msgEl, "マイクの音が届いていませんでした。もう一度「録音開始」を押してください。何度やっても同じなら、ページを開き直してください。"
+           + "（状態：" + (ctx ? ctx.state : "なし") + "・" + ticks + "）", "warn");
+    sendLog({ type: "no_audio", state: ctx ? ctx.state : "", ticks, ua: navigator.userAgent });
+    return;
+  }
+  if (sec < 1) { setMsg(msgEl, "録音が短すぎたので、送りませんでした（1 秒以上録音してください）", "warn"); return; }
   let peak = 0; for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); if (a > peak) peak = a; }
   unsaved = true;
   // 音量の注意は出すが、判定には出せる（何度やっても進めなくなるのを防ぐため）
