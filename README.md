@@ -4,10 +4,21 @@
 
 | ファイル | 役割 |
 |---|---|
-| `index.html` | 協力者が使う画面（GitHub Pages で公開）。目標を選ぶ → 本番の 22 文を読む → 結果 → 練習 → 22 文をもう一度読む → 比較 |
-| `server/server.py` | 自分の PC で動かすサーバー。録音を受け取り、MFA → WavLM → 単語単位モデル（5 fold の平均）で判定して返す。録音と結果を `server/collected/` に保存する |
+| `index.html` | 協力者が使う画面（GitHub Pages で公開）。目標を選ぶ → 本番の文を読む → 結果 → 練習 → 同じ文をもう一度読む → 比較 |
+| `server/server.py` | 自分の PC で動かすサーバー。録音を受け取り、MFA → WavLM Large → 単語単位モデル（5 fold の平均）で、7 つの発音項目を判定して返す。録音と結果を `server/collected/` に保存する |
 | `server/items.json` | 本番の文、学習した単語のリスト（train_vocab）、グループごとに練習する単語。対象語はサーバーが find_targets と同じ規則で自動で決める |
 | `record.html` | 録音だけ集めるページ（前の版。いつも通り／アメリカ風／イギリス風） |
+
+### 2026_1214 の変更
+
+- 発音項目を 7 つにした：今までの 5 つに、GOAT（go, know の「オウ」）と CLOTH（long, off の o）を足した
+  - よく使う英単語 5,000 語の辞書の比べで、英米差の大きい順の上位 7 つ（どれも 2.5% 以上。8 番目以降は 1.5% 以下）
+- モデルを、7 項目で学習した **WavLM Large** のモデル（`target_att_w_per_phenomenon_m0_large_k13_v3`）に替えた
+  - 学習と同じ前処理：波形を平均 0・分散 1 にしてから入れる／25 層のうち 0, 2, 4, …, 24 の 13 層を使う
+  - Large の判定が遅すぎるときは、`set MODEL=base` で WavLM Base+ の 7 項目のモデル（`target_att_w_per_phenomenon_m0_v3`）に切り替えられる
+  - 1 回の判定にかかった秒数は、サーバーの画面と `results.jsonl` の `sec` に出る
+- `train_vocab` を、7 項目で選び直した対象語のうち、発音項目を 1 つだけ含む 226 語にした（5 項目の 180 語はそのまま。GOAT 32 語・CLOTH 14 語を足した）
+- GOAT・CLOTH は、まだ練習の対象にしない（結果だけ表示する）。本番の文に、GOAT・CLOTH の判定する単語が 6 語以上になるように文を足してから、練習する単語を決める
 
 ### 2026_1130 の変更
 
@@ -22,7 +33,8 @@
 
 `server/server.py` の「設定」を自分の環境に合わせる。
 
-- `RESULT_DIR`：単語単位モデルの結果フォルダ（`model_fold0.pt`〜`model_fold4.pt` がある所）
+- `DATA_PATH`：学習の結果（`word_wavlm_data/results/…`）がある所。使うモデルの結果フォルダ（`model_fold0.pt`〜`model_fold4.pt` がある所）は、`MODELS` に書いてある
+- `MODEL`：何も指定しなければ `large`（WavLM Large）。`set MODEL=base` で WavLM Base+
 - `VCTK_DIR`：練習文のお手本（VCTK の母語話者の音声）を探す所
 - `MFA_CMD`・`MFA_DICT`・`MFA_ACOUSTIC`：**学習データを作ったときと同じ** MFA の辞書と音響モデル
   - MFA が conda の環境に入っているなら、例：`MFA_CMD = ["conda", "run", "-n", "aligner", "mfa"]`

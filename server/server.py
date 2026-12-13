@@ -4,11 +4,12 @@
   画面（index.html）から録音を受け取り、
     1. MFA で単語の区間を求める（学習のときと同じ）
     2. 単語ごとに WavLM の 13 層の特徴量を計算する（学習のときと同じ前処理）
-    3. 単語単位モデル（5 fold の平均）で P(米) を出す
+    3. 単語単位モデル（5 fold の平均）で、7 つの発音項目の P(米) を出す
   結果を画面に返し、録音と結果をすべて collected/ に保存する。
 
   使い方
-    python server.py              本番（GPU があれば GPU を使う）
+    python server.py              本番（GPU があれば GPU を使う。モデルは WavLM Large）
+    set MODEL=base && python server.py   Windows：WavLM Base+ のモデルを使う（Large の判定が遅すぎるときの予備）
     set MOCK=1 && python server.py   Windows：モデルも MFA も使わない試運転（画面の確認用）
     MOCK=1 python server.py          Mac / Linux：同上
 
@@ -42,13 +43,31 @@ import numpy as np
 HOST, PORT = "127.0.0.1", int(os.environ.get("PORT", "8000"))
 
 DATA_PATH = Path(r"C:\Users\林琢磨\Downloads\Attention")
-# 単語単位モデルの結果フォルダ（model_fold0.pt 〜 model_fold4.pt が入っている所）
-#   2026_1130：辞書のルールで選び直した対象語（2 つ入りの単語を除く 180 語）で学習したモデル
-RESULT_DIR = DATA_PATH / "word_wavlm_data" / "results" / "target_att_w_per_phenomenon_m0_v2"
 VCTK_DIR = DATA_PATH / "VCTK-Corpus-0.92"           # 練習文のお手本（母語話者の音声）を探す所。なければお手本なし
 
-MODEL_NAME = "microsoft/wavlm-base-plus"
-PHENOMENA = ["BATH", "LOT", "R", "T", "YOD"]       # 学習と同じ順番（出力層の順番）
+# 使うモデル（2026_1213：7 つの発音項目で学習したモデル。どちらも 2 つ入りの単語を除く 226 語で学習）
+#   large：WavLM Large（本番）。25 層のうち、学習と同じ 0, 2, 4, …, 24 の 13 層を使う。波形を平均 0・分散 1 にしてから入れる
+#   base ：WavLM Base+（Large の判定が遅すぎるときの予備）。13 層全部を使う
+#   切り替え：環境変数 MODEL（set MODEL=base）。何も指定しなければ large
+#   RESULT_DIR は、単語単位モデルの結果フォルダ（model_fold0.pt 〜 model_fold4.pt が入っている所）
+MODEL = os.environ.get("MODEL", "large")
+#   normalize は、学習のときに波形を平均 0・分散 1 にしたかどうか（学習のノートブックの表示と同じにする）
+#     Large のノートブック：「波形の正規化 あり」／ Base+ のノートブック（2026_1212_7項目で学習）：正規化していない
+MODELS = {
+    "large": {"name": "microsoft/wavlm-large", "result": "target_att_w_per_phenomenon_m0_large_k13_v3",
+              "keep_layers": list(range(0, 25, 2)), "dim": 1024, "normalize": True},
+    "base": {"name": "microsoft/wavlm-base-plus", "result": "target_att_w_per_phenomenon_m0_v3",
+             "keep_layers": None, "dim": 768, "normalize": False},
+}
+if MODEL not in MODELS:
+    raise SystemExit(f"MODEL は {' / '.join(MODELS)} のどれかにしてください（今：{MODEL}）")
+MODEL_NAME = MODELS[MODEL]["name"]
+KEEP_LAYERS = MODELS[MODEL]["keep_layers"]          # None なら全部の層
+FEAT_DIM = MODELS[MODEL]["dim"]
+DO_NORM = MODELS[MODEL]["normalize"]
+RESULT_DIR = DATA_PATH / "word_wavlm_data" / "results" / MODELS[MODEL]["result"]
+
+PHENOMENA = ["BATH", "LOT", "R", "T", "YOD", "GOAT", "CLOTH"]       # 学習と同じ順番（出力層の順番）
 N_FOLDS = 5
 MARGIN = 0.0                                       # 学習と同じ（単語の前後の余白）
 
@@ -89,10 +108,12 @@ def normalize(text):
 
 # ================================================================
 # 文の定義を読む・対象語を決める
-#   対象語は、items.json の train_vocab（2026_1130 に選び直した、発音項目を 1 つだけ含む 180 語）と、
+#   対象語は、items.json の train_vocab（2026_1212 に 7 つの発音項目で選び直した、発音項目を 1 つだけ含む 226 語）と、
 #   データ準備の find_targets と同じ規則で決める
 # ================================================================
 ITEMS = json.loads(ITEMS_JSON.read_text(encoding="utf-8"))
+if ITEMS["phenomena"] != PHENOMENA:                 # 出力層の順番と items.json の順番が違うと、別の項目の P(米) を出してしまう
+    raise SystemExit(f"items.json の phenomena {ITEMS['phenomena']} が、server.py の PHENOMENA {PHENOMENA} と違います")
 TRAIN_VOCAB = {ph: set(ws) for ph, ws in ITEMS["train_vocab"].items()}
 
 
@@ -209,9 +230,9 @@ if not MOCK:
     DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     class WordAccentClassifier(nn.Module):
-        """層の重み付き和 → FFN（768→256→256）→ attention pooling → 出力層（現象ごと）"""
+        """層の重み付き和 → FFN（次元→256→256。Large は 1024、Base+ は 768）→ attention pooling → 出力層（現象ごと）"""
 
-        def __init__(self, n_layers=13, dim=768, hid=256, n_phen=5, dropout=0.25):
+        def __init__(self, n_layers=13, dim=768, hid=256, n_phen=7, dropout=0.25):
             super().__init__()
             self.layer_w = nn.Parameter(torch.zeros(n_layers))
             self.ffn = nn.Sequential(
@@ -222,20 +243,28 @@ if not MOCK:
             self.drop = nn.Dropout(dropout)
             self.heads = nn.Linear(hid, n_phen)
 
-        def forward(self, x):                                          # x: [1, 13, T, 768]（1 単語ずつ）
+        def forward(self, x):                                          # x: [1, 13, T, 次元]（1 単語ずつ）
             w = torch.softmax(self.layer_w, dim=0)
-            h = (w[None, :, None, None] * x).sum(dim=1)                # [1, T, 768]
+            h = (w[None, :, None, None] * x).sum(dim=1)                # [1, T, 次元]
             h = self.ffn(h)                                            # [1, T, 256]
             att = torch.softmax(self.att(h).squeeze(-1), dim=1)        # [1, T]
             pooled = (att.unsqueeze(-1) * h).sum(dim=1)                # [1, 256]
-            return self.heads(self.drop(pooled))                       # [1, 5]
+            return self.heads(self.drop(pooled))                       # [1, 7]
 
-    print("WavLM を読み込み中…", MODEL_NAME, DEVICE)
-    WAVLM = AutoModel.from_pretrained(MODEL_NAME).to(DEVICE).eval()
+    def from_hub(name):
+        # Hugging Face から読む。ネットにつながらないときは、前にダウンロードしたもの（キャッシュ）を使う
+        try:
+            return AutoModel.from_pretrained(name)
+        except OSError:
+            return AutoModel.from_pretrained(name, local_files_only=True)
+
+    print("WavLM を読み込み中…", MODEL_NAME, DEVICE, "／ 波形の正規化", "あり" if DO_NORM else "なし",
+          "／ 使う層", "全部" if KEEP_LAYERS is None else KEEP_LAYERS)
+    WAVLM = from_hub(MODEL_NAME).to(DEVICE).eval()
     CLASSIFIERS = []
     for k in range(N_FOLDS):
         f = RESULT_DIR / f"model_fold{k}.pt"
-        m = WordAccentClassifier(n_phen=len(PHENOMENA))
+        m = WordAccentClassifier(dim=FEAT_DIM, n_phen=len(PHENOMENA))
         m.load_state_dict(torch.load(f, map_location="cpu"), strict=True)   # 形が違えばここでエラーになる
         CLASSIFIERS.append(m.to(DEVICE).eval())
     print(f"単語単位モデル {len(CLASSIFIERS)} 個を読み込みました：{RESULT_DIR}")
@@ -253,11 +282,15 @@ if not MOCK:
         seg = np.clip(wave16[s:e] * gain, -1.0, 1.0).astype(np.float32)
         if len(seg) < 400:
             seg = np.pad(seg, (0, 400 - len(seg)))
+        if DO_NORM:                                                    # 学習と同じ：0 埋めした後の区間で、平均 0・分散 1 にする
+            seg = ((seg - seg.mean()) / np.sqrt(seg.var() + 1e-7)).astype(np.float32)
         out = WAVLM(torch.from_numpy(seg)[None].to(DEVICE), output_hidden_states=True)
-        hs = torch.stack(out.hidden_states, dim=1)                     # [1, 13, T, 768]
+        hs = torch.stack(out.hidden_states, dim=1)                     # [1, 層の数, T, 次元]（Large は 25 層、Base+ は 13 層）
+        if KEEP_LAYERS is not None:
+            hs = hs[:, KEEP_LAYERS]                                    # 学習と同じ層だけ残す（Large：0, 2, …, 24 の 13 層）
         hs = hs.half().float()                                         # 学習のときは float16 で保存していたので、そろえる
         probs = [torch.sigmoid(m(hs))[0].cpu().numpy() for m in CLASSIFIERS]
-        return np.mean(probs, axis=0)                                  # 5 fold の平均。[5]（現象ごとの P(米)）
+        return np.mean(probs, axis=0)                                  # 5 fold の平均。[7]（現象ごとの P(米)）
 
     def to16k(x, sr):
         return x if sr == 16000 else librosa.resample(x, orig_sr=sr, target_sr=16000)
@@ -558,5 +591,6 @@ if __name__ == "__main__":
         print(f"本番 {s_['id']}：対象語 {', '.join(t['w'] + '(' + '・'.join(t['ph']) + ')' for t in s_['targets'])}")
     build_practice()
     print(f"保存先：{SAVE_DIR}")
+    print(f"モデル：{MODEL}（{MODEL_NAME}）{RESULT_DIR}")
     print(f"サーバーを起動しました：http://localhost:{PORT}" + ("　【MOCK：試運転】" if MOCK else ""))
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
