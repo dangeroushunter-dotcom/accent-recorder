@@ -276,7 +276,8 @@ if not MOCK:
         return target_rms / rms if rms >= 0.01 else 1.0
 
     @torch.inference_mode()
-    def p_us_of_word(wave16, gain, start, end):
+    def features_of_word(wave16, gain, start, end):
+        """学習と同じ前処理で、単語の区間の特徴量 [1, 13, T, 次元] を出す（学習のノートブックの特徴量の計算と同じ手順）"""
         s = max(0, int(round((start - MARGIN) * 16000)))
         e = min(len(wave16), int(round((end + MARGIN) * 16000)))
         seg = np.clip(wave16[s:e] * gain, -1.0, 1.0).astype(np.float32)
@@ -288,9 +289,15 @@ if not MOCK:
         hs = torch.stack(out.hidden_states, dim=1)                     # [1, 層の数, T, 次元]（Large は 25 層、Base+ は 13 層）
         if KEEP_LAYERS is not None:
             hs = hs[:, KEEP_LAYERS]                                    # 学習と同じ層だけ残す（Large：0, 2, …, 24 の 13 層）
-        hs = hs.half().float()                                         # 学習のときは float16 で保存していたので、そろえる
+        return hs.half().float()                                       # 学習のときは float16 で保存していたので、そろえる
+
+    @torch.inference_mode()
+    def p_of_features(hs):
         probs = [torch.sigmoid(m(hs))[0].cpu().numpy() for m in CLASSIFIERS]
         return np.mean(probs, axis=0)                                  # 5 fold の平均。[7]（現象ごとの P(米)）
+
+    def p_us_of_word(wave16, gain, start, end):
+        return p_of_features(features_of_word(wave16, gain, start, end))
 
     def to16k(x, sr):
         return x if sr == 16000 else librosa.resample(x, orig_sr=sr, target_sr=16000)
