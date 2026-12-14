@@ -70,6 +70,14 @@
   .confirm { background: #fff; border: 2px solid var(--orange-ink); border-radius: 12px; padding: 12px 14px; margin: 10px 0; }
   .confirm p { margin: 0 0 8px; font-weight: 700; color: var(--orange-ink); }
   .confirm .row { margin: 0; }
+  .you { background: #fff; border: 2px solid var(--blue); border-radius: 12px; padding: 12px 16px; margin: 12px 0; }
+  .you h3 { margin: 0 0 4px; }
+  .you p { margin: 6px 0; }
+  .you .one { border-top: 1px solid var(--line); padding: 6px 0; }
+  .you .one .row { margin: 4px 0; }
+  .you .w { font-family: Georgia, "Times New Roman", serif; font-size: 21px; color: var(--ink); }
+  .you .w b { color: var(--warn); text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 3px; }
+  .you .w.good b { color: var(--ok); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -137,6 +145,7 @@
   <p class="instr" id="pr-instr"></p>
   <h2 id="pr-head"></h2>
   <div class="tips" id="pr-tips"></div>
+  <div class="you" id="pr-you" hidden></div>
   <div id="pr-ref" class="row"></div>
   <div class="passage" id="pr-text"></div>
   <p class="note" id="pr-note"></p>
@@ -177,6 +186,12 @@ const ATTEMPTS = 2;              // 練習文 1 つあたりの録音の回数�
 const PASS = 0.5;                // 目標への近さがこれ未満の音を練習する
 const N_PHEN = 2;                // 練習する音の数（全員同じ。目標から遠い順にこの数だけ）
 const GOOD = 0.65;               // 練習で、対象語が全部これ以上なら「目標に近い」と伝える
+// 「あなたの発音」（2026_1214）：練習する音のうち 1 つだけに、自分の録音のどの音がずれているかを出す。
+//   もう 1 つの音は今までどおり（コツとお手本だけ）にして、2 つの音の伸び方を比べる。
+//   どちらの音に出すかは ID の数字で入れ替える（personalOf）
+const PERSONAL = true;
+const MAX_YOU = 3;               // 「あなたの発音」に出す、目標から遠かった単語の数
+const PAD = 0.05;                // 録音から音を切り出して鳴らすとき、前後に足す秒数（短すぎて聞き取れないのを防ぐ）
 const QUIET = 0.05, CLIP = 0.99, MAX_SEC = 60;
 const NAME_RE = /^[A-Za-z0-9_-]{1,40}$/;
 
@@ -201,11 +216,13 @@ function groupOf(id) {
   return "A";
 }
 const S = {
-  pre:  { n: 0, attempt: {}, result: {}, busy: {}, err: {} },
-  post: { n: 0, attempt: {}, result: {}, busy: {}, err: {} },
+  // audio：文の id → 自分の録音（ブラウザの中だけ。保存しないので、ページを開き直すと聞けなくなる）
+  pre:  { n: 0, attempt: {}, result: {}, busy: {}, err: {}, audio: {} },
+  post: { n: 0, attempt: {}, result: {}, busy: {}, err: {}, audio: {} },
   plan: [],                      // 練習する文：[{ph, item}]
   pn: 0,                         // 今の練習文の番号
-  practice: {}                   // item id → [結果, …]（録音した順）
+  practice: {},                  // item id → [結果, …]（録音した順）
+  personal: null                 // 「あなたの発音」を出す音（練習する音のうち 1 つ）
 };
 let stage = "pre";
 let screen = "start";            // 今の画面（保存と再開に使う）
@@ -237,7 +254,7 @@ function save() {
   for (const [k, v] of Object.entries(S.practice)) practice[k] = v.map(r => { const c = Object.assign({}, r); delete c.audioUrl; return c; });
   const data = { v: SAVE_VER, sig: itemsSig(), savedAt: Date.now(), pid, target, group, screen, stage,
                  pre: stageData(S.pre), post: stageData(S.post), plan: S.plan.map(p => ({ ph: p.ph, id: p.item.id })),
-                 pn: S.pn, picked: S.picked || [], practice, finished: screen === "final" };
+                 pn: S.pn, picked: S.picked || [], personal: S.personal, practice, finished: screen === "final" };
   try { localStorage.setItem(saveKey(pid), JSON.stringify(data)); } catch (e) { /* 保存できない環境では、保存しないで続ける */ }
 }
 function loadSaved(id) {
@@ -258,9 +275,10 @@ function restore(d) {
   target = d.target; group = d.group;
   for (const k of ["pre", "post"]) {
     const s = d[k] || {};
-    Object.assign(S[k], { n: s.n || 0, attempt: s.attempt || {}, result: s.result || {}, busy: {}, err: s.err || {} });
+    Object.assign(S[k], { n: s.n || 0, attempt: s.attempt || {}, result: s.result || {}, busy: {}, err: s.err || {}, audio: {} });
   }
   S.picked = d.picked || [];
+  S.personal = d.personal || null;
   S.practice = d.practice || {};
   S.pn = d.pn || 0;
   S.plan = [];
@@ -385,7 +403,30 @@ function playUrl(url) {
   player.currentTime = 0;
   player.play().catch(() => {});
 }
-function stopPlay() { player.pause(); }
+function stopPlay() {
+  player.pause();
+  playId++;
+  if (slice) { try { slice.stop(); } catch (e) { /* もう止まっている */ } slice = null; }
+}
+// ---- 録音の一部（単語や、単語の中の 1 つの音）だけを鳴らす（2026_1214）----
+//   s〜e 秒は、サーバーが返す区間（MFA で求めたもの。送った録音の先頭からの秒数）
+const decoded = {};              // 録音の URL → 読み込んだ音声（1 回読んだら使い回す）
+let slice = null, playId = 0;
+async function playSlice(url, s, e) {
+  stopPlay();
+  wakeAudio();
+  const my = playId;
+  try {
+    if (!decoded[url]) decoded[url] = await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
+    if (my !== playId) return;    // 読み込んでいる間に、ほかの音を鳴らした
+    const buf = decoded[url];
+    const t0 = Math.max(0, s - PAD), t1 = Math.min(buf.duration, e + PAD);
+    slice = ctx.createBufferSource();
+    slice.buffer = buf;
+    slice.connect(ctx.destination);
+    slice.start(0, t0, Math.max(0.05, t1 - t0));
+  } catch (err) { /* 鳴らせなかったときは何もしない */ }
+}
 
 // ---- 録音した後の確認（「この録音で判定する」を押すまで送らない）----
 let pending = null;      // { box, button }
@@ -540,11 +581,12 @@ $("b-read-rec").addEventListener("click", () => {
   const st = S[stage], it = ITEMS.test[st.n];
   if (recording) { stopRec(); return; }
   if (st.result[it.id] && !confirm("文 " + (st.n + 1) + " は録音済みです。録り直しますか？")) return;
-  startRec($("b-read-rec"), $("read-msg"), (blob, sec) => {
+  startRec($("b-read-rec"), $("read-msg"), (blob, sec, url) => {
     const stg = stage, iid = it.id, num = st.n;
     st.attempt[iid] = (st.attempt[iid] || 0) + 1;
     const att = st.attempt[iid];
     st.busy[iid] = true; delete st.err[iid]; delete st.result[iid];
+    st.audio[iid] = url;                              // 「あなたの発音」で、この録音の一部を聞かせるため
     setMsg($("read-msg"), "文 " + (num + 1) + " を判定に送りました。次の文に進みます。", "ok");
     renderRead();
     scoreOnServer(blob, stg, iid, att).then(r => {
@@ -598,11 +640,19 @@ function showResult(resumed) {
   S.plan = [];
   for (const ph of pick) for (const item of ITEMS.practice[group][ph]) S.plan.push({ ph, item });
   S.picked = pick;
+  S.personal = PERSONAL ? personalOf(pick) : null;
   $("plan-text").textContent = pick.length
     ? pick.map(ph => ITEMS.names[ph] || ph).join("、") + "（練習する文は全部で " + S.plan.length + " つ。1 つの文につき " + ATTEMPTS + " 回録音します）"
     : "練習する文がありません。";
-  if (!resumed) sendLog({ type: "plan", group, phen_scores: m, picked: pick, plan: S.plan.map(p => p.item.id) });
+  if (!resumed) sendLog({ type: "plan", group, phen_scores: m, picked: pick, personal: S.personal, plan: S.plan.map(p => p.item.id) });
   show("s-result");
+}
+// 「あなたの発音」を出す音：練習する音（目標から遠い順）のうち、ID の数字が偶数なら 1 つ目、奇数なら 2 つ目
+//   一番遠い音にばかり出すと、「遠い音ほど伸びやすい」ことと区別できないので、人によって入れ替える
+function personalOf(pick) {
+  const m = pid.match(/\d+/);
+  const n = m ? parseInt(m[0], 10) : Array.from(pid).reduce((s, c) => s + c.charCodeAt(0), 0);
+  return pick[n % 2] || null;
 }
 $("b-to-practice").addEventListener("click", () => {
   if (!S.plan.length) { startRead("post"); return; }
@@ -632,6 +682,7 @@ function renderPractice() {
   }
   const p2 = document.createElement("p"); p2.className = "small"; p2.textContent = "下線の単語が判定されます。色：緑＝目標に近い、橙＝もう少し、赤＝遠い。";
   tips.appendChild(p2);
+  renderYou(ph, item, tries);
   // お手本（VCTK の母語話者。目標のアクセントの人）
   const ref = $("pr-ref"); ref.textContent = "";
   const nRef = (ITEMS.refs && ITEMS.refs[item.id] && ITEMS.refs[item.id][target]) || 0;
@@ -682,6 +733,116 @@ function renderPrTable(item, tries) {
   tr.appendChild(cell(""));
   tb.appendChild(tr);
 }
+// ================================================================
+// あなたの発音（2026_1214。練習する音のうち S.personal の音だけに出す）
+//   ① 目標から遠かった単語と、そのどの音がずれているか（server.py の sound_info で ok のときだけ、音を指す）
+//      → 自分の録音から、その音だけ・その単語だけを切り出して聞ける。直し方（コツ）も続けて出す
+//      どの音かがはっきりしない単語（ok でない、T・YOD）は、単語だけ言う
+//   ② 自分の録音で、目標に一番近かった単語（その音）→ ずれている音と聞き比べる「自分のお手本」
+//   練習の録音がまだないときは最初の録音から、あるときはこの文の最新の録音から出す
+// ================================================================
+const otherName = () => target === "uk" ? "アメリカ英語" : "イギリス英語";
+const shownWords = item => item.text.split(/\s+/).filter(w => tokens(w).length);
+// 単語の表示。bold なら、その音の文字（ask の a など）を太字にする
+function wordEl(item, w, bold, cls) {
+  const raw = shownWords(item)[w.i].replace(/’/g, "'").replace(/[^A-Za-z0-9']/g, "");
+  const el = document.createElement("span"); el.className = "w" + (cls ? " " + cls : "");
+  const L = bold && w.sound && raw.length === w.w.length ? w.sound.letters : [];
+  let k = 0;
+  for (const [a, b] of L) {
+    el.appendChild(document.createTextNode(raw.slice(k, a)));
+    const s = document.createElement("b"); s.textContent = raw.slice(a, b); el.appendChild(s);
+    k = b;
+  }
+  el.appendChild(document.createTextNode(raw.slice(k)));
+  return el;
+}
+const lettersOf = (item, w) => {
+  const raw = shownWords(item)[w.i].replace(/’/g, "'").replace(/[^A-Za-z0-9']/g, "");
+  return w.sound.letters.map(([a, b]) => raw.slice(a, b)).join("・");
+};
+// 自分の録音のうち、その音（ph）の単語：[{w, item, url, src}]（最初の録音と、練習の録音）
+function ownWords(ph) {
+  const out = [];
+  for (const it of ITEMS.test) {
+    const r = S.pre.result[it.id]; if (!r) continue;
+    for (const w of r.words) if (w.ph.includes(ph) && w.score) out.push({ w, item: it, url: S.pre.audio[it.id] || null, src: "pre" });
+  }
+  for (const p of S.plan) for (const r of (S.practice[p.item.id] || [])) {
+    for (const w of r.words) if (w.ph.includes(ph) && w.score) out.push({ w, item: p.item, url: r.audioUrl || null, src: "practice" });
+  }
+  return out;
+}
+function playBtn(row, label, fn) {
+  const b = document.createElement("button"); b.type = "button"; b.className = "small"; b.textContent = label;
+  b.addEventListener("click", fn); row.appendChild(b);
+}
+function renderYou(ph, item, tries) {
+  const box = $("pr-you"); box.textContent = "";
+  box.hidden = !(PERSONAL && S.personal === ph);
+  if (box.hidden) return;
+  const add = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; box.appendChild(e); return e; };
+  const log = (o, what) => sendLog({ type: "you_play", item: item.id, ph, word: o.w.w, from: o.src, what });
+  add("h3", "あなたの発音");
+  // ① 目標から遠かった単語
+  const last = tries.length ? tries[tries.length - 1] : null;
+  const src = last ? last.words.filter(w => w.ph.includes(ph) && w.score).map(w => ({ w, item, url: last.audioUrl || null, src: "try" + tries.length }))
+                   : ownWords(ph).filter(o => o.src === "pre");
+  const far = src.filter(o => o.w.score[ph] < PASS).sort((a, b) => a.w.score[ph] - b.w.score[ph]).slice(0, MAX_YOU);
+  add("p", (last ? "いまの録音（" + tries.length + " 回目）" : "最初の録音") + "で、" + targetName() + "から遠かった単語：" + (far.length ? "" : "ありませんでした。"));
+  let pointed = 0, noAudio = false;
+  for (const o of far) {
+    const one = add("div", "", "one");
+    const p = document.createElement("p");
+    const ok = !!(o.w.sound && o.w.sound.ok && o.w.phones[o.w.sound.top]);
+    p.appendChild(wordEl(o.item, o.w, ok));
+    p.appendChild(document.createTextNode(ok ? " の「" + lettersOf(o.item, o.w) + "」が、" + otherName() + "寄りです"
+                                               : " が、" + otherName() + "寄りです"));
+    p.appendChild(document.createTextNode("（目標への近さ " + pct(o.w.score[ph]) + "）"));
+    one.appendChild(p);
+    if (ok) pointed++;
+    if (!o.url || !o.w.span) { noAudio = noAudio || !o.url; continue; }
+    const row = document.createElement("div"); row.className = "row";
+    if (ok) {
+      const [s, e] = o.w.phones[o.w.sound.top];
+      playBtn(row, "▶ 自分の「" + lettersOf(o.item, o.w) + "」の音", () => { playSlice(o.url, s, e); log(o, "sound"); });
+    }
+    playBtn(row, "▶ 自分の「" + shownWords(o.item)[o.w.i].replace(/[^A-Za-z0-9'’]/g, "") + "」", () => { playSlice(o.url, o.w.span[0], o.w.span[1]); log(o, "word"); });
+    one.appendChild(row);
+  }
+  if (far.length) {
+    const p = add("p");
+    const b = document.createElement("b"); b.textContent = pointed ? "直し方：" : "コツ：";
+    p.appendChild(b); p.appendChild(document.createTextNode(ITEMS.tips[ph][target]));
+  }
+  // ② 自分の録音で、目標に一番近かった単語
+  const good = ownWords(ph).filter(o => o.url && o.w.span && o.w.score[ph] >= GOOD).sort((a, b) => b.w.score[ph] - a.w.score[ph])[0];
+  const one = add("div", "", "one");
+  if (good) {
+    const hasSound = !!(good.w.sound && good.w.sound.item != null && good.w.phones[good.w.sound.item]);
+    const p = document.createElement("p");
+    p.appendChild(document.createTextNode("自分の録音で、" + targetName() + "に一番近かった単語："));
+    p.appendChild(wordEl(good.item, good.w, hasSound, "good"));
+    p.appendChild(document.createTextNode("（" + pct(good.w.score[ph]) + "）"));
+    one.appendChild(p);
+    const row = document.createElement("div"); row.className = "row";
+    if (hasSound) {
+      const [s, e] = good.w.phones[good.w.sound.item];
+      playBtn(row, "▶ 自分の「" + lettersOf(good.item, good.w) + "」の音（良い例）", () => { playSlice(good.url, s, e); log(good, "good_sound"); });
+    }
+    playBtn(row, "▶ 自分の「" + shownWords(good.item)[good.w.i].replace(/[^A-Za-z0-9'’]/g, "") + "」（良い例）", () => { playSlice(good.url, good.w.span[0], good.w.span[1]); log(good, "good_word"); });
+    one.appendChild(row);
+    const q = document.createElement("p"); q.className = "small";
+    q.textContent = "ずれている音と、この良い例を聞き比べてください。自分の声でも、" + targetName() + "寄りの音が出せています。";
+    one.appendChild(q);
+  } else {
+    const q = document.createElement("p"); q.className = "small";
+    q.textContent = "自分の録音には、まだ" + targetName() + "に近い単語がありません。お手本を聞いて、まねしてください。";
+    one.appendChild(q);
+  }
+  if (noAudio) add("p", "ページを開き直す前の録音は、聞き直せません。", "small");
+}
+
 $("b-pr-rec").addEventListener("click", () => {
   if (recording) { stopRec(); return; }
   const { item } = S.plan[S.pn];
@@ -699,9 +860,11 @@ $("b-pr-rec").addEventListener("click", () => {
       r.audioUrl = url;
       tries.push(r);
       const allGood = vals.length === r.words.length && vals.every(v => v >= GOOD);
+      const you = S.personal === S.plan[S.pn].ph;
       setMsg($("pr-msg"), "判定しました。目標への近さ（平均）：" + pct(m) + "　" +
         (tries.length < ATTEMPTS
-          ? (allGood ? "目標に近いです。" : "") + "自分の録音とお手本を聞き比べて、直してからもう一度録音してください（" + (tries.length + 1) + " 回目）。"
+          ? (allGood ? "目標に近いです。" : "") + (you ? "上の「あなたの発音」で自分の録音を聞いて、" : "自分の録音とお手本を聞き比べて、")
+            + "直してからもう一度録音してください（" + (tries.length + 1) + " 回目）。"
           : (allGood ? "目標に近いです。" : "") + "この文の練習はここまでです。次へ進んでください。"), "ok");
     }).catch(e => {
       setMsg($("pr-msg"), "判定に失敗しました。もう一度録音してください。（" + e.message + "）", "warn");

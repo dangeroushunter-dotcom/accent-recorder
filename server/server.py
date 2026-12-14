@@ -2,9 +2,10 @@
 発音練習アプリのサーバー（自分の PC で動かす）
 
   画面（index.html）から録音を受け取り、
-    1. MFA で単語の区間を求める（学習のときと同じ）
+    1. MFA で単語と音素の区間を求める（学習のときと同じ）
     2. 単語ごとに WavLM の 13 層の特徴量を計算する（学習のときと同じ前処理）
     3. 単語単位モデル（5 fold の平均）で、7 つの発音項目の P(米) を出す
+    4. 単語の中の音ごとの効き方（sound_effects）から、目標から遠ざけている音を指す（sound_info。2026_1214）
   結果を画面に返し、録音と結果をすべて collected/ に保存する。
 
   使い方
@@ -80,6 +81,25 @@ MFA_EXTRA = []                                            # 学習のときは�
 MFA_TMP = Path(r"D:\mfa_work\server_tmp")                 # 作業用の一時フォルダ（パスに日本語が入ると MFA が失敗するため）
 
 N_REF = 3                                          # 練習文のお手本を、英米それぞれ何人分用意するか
+
+# 単語の中の「どの音」がずれているかを指す（2026_1214。下の sound_info で使う）
+#   VCTK の米の話者で確かめた結果（ノートブック 2026_1214_単語のどの音が効いているか）：
+#     BATH・LOT・R・CLOTH・GOAT は、一番米寄りにしている音が、その項目の音になっていた（81〜97%。でたらめに選べば 30〜48%）
+#     T は 37%（でたらめなら 24%）で外れ。YOD は単語がほぼ new（音が 2 つ）で、確かめられなかった → T・YOD では指さない
+#   指す決まり（協力者に使う前に決めたもの。あとから変えない）：
+#     目標がイギリスのとき、単語の中で一番米寄りにしている音（ロジットの差が一番大きい音）が SPOT_PHONES のどれかで、
+#     その差が SPOT_MIN より大きいときだけ、その音を指す。s や n など、ほかの音が一番のときは指さない
+#     目標がアメリカのときも指さない（英の話者の「一番英寄りにしている音」は、T 以外ほとんど当たらなかったため）
+#   SPOT_PHONES：MFA（english_mfa）が、その項目の音に付ける記号。英米どちらの読みの記号も入れる（どれが項目の音かを見分けるため）
+SPOT_PHONES = {
+    "BATH": {"æ", "a", "aː", "ɑ", "ɑː"},
+    "LOT": {"ɑ", "ɑː", "ɒ", "ɒː", "ɔ", "ɔː", "a", "aː", "ʌ", "ɐ"},
+    "CLOTH": {"ɑ", "ɑː", "ɒ", "ɒː", "ɔ", "ɔː", "a", "aː", "ʌ", "ɐ"},     # because の ɐ・ʌ も
+    "GOAT": {"ow", "əw", "əʊ", "oʊ", "o", "oː", "ɵw", "ɔw", "ʌw"},
+    "R": {"ɝ", "ɚ", "ɹ"},                          # ɹ は、後ろが母音でないものだけ（brother の br の r は R の項目ではない）
+}
+SPOT_MIN = 0.0                                     # その音が、目標から遠ざけている向きに効いていること
+VOWEL_CHARS = set("aeiouæɑɒɔəɚɝɛɜɪʊʌʉɐɘɵ")          # 母音の記号（ノートブックと同じ）
 
 HERE = Path(__file__).resolve().parent
 ITEMS_JSON = HERE / "items.json"
@@ -201,6 +221,12 @@ def phones_in(phones, start, end):
 
 
 def mfa_align(wave16, text):
+    """MFA の単語の区間だけ（前からある使い方）"""
+    return mfa_align_full(wave16, text)[0]
+
+
+def mfa_align_full(wave16, text):
+    """MFA の単語の区間と、音素の区間：([(開始, 終了, 単語), …], [(開始, 終了, 音素), …])"""
     MFA_TMP.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=MFA_TMP) as d:
         d = Path(d)
@@ -212,7 +238,7 @@ def mfa_align(wave16, text):
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
         if r.returncode != 0 or not (d / "a.TextGrid").exists():
             raise RuntimeError("MFA が失敗しました：" + (r.stderr or r.stdout)[-400:])
-        return read_textgrid_words(d / "a.TextGrid")
+        return read_textgrid_words(d / "a.TextGrid"), read_textgrid_tier(d / "a.TextGrid", "phones")
 
 
 def match_words(sent_words, mfa_words):
@@ -225,6 +251,80 @@ def match_words(sent_words, mfa_words):
             for k in range(i2 - i1):
                 spans[i1 + k] = (mfa_words[j1 + k][0], mfa_words[j1 + k][1])
     return spans
+
+
+# ================================================================
+# 単語の中の「どの音」がずれているか（2026_1214。モデルは使わないので、ノートブックからも呼べる）
+# ================================================================
+def is_vowel(p):
+    return any(ch in VOWEL_CHARS for ch in p)
+
+
+def item_phone_indices(ph, labels):
+    """MFA の音素の並び labels（["æ", "s", "k"] など）のうち、その項目の音の番号のリスト（T・YOD は空）"""
+    out = []
+    for k, p in enumerate(labels):
+        if p not in SPOT_PHONES.get(ph, ()):
+            continue
+        if ph == "R" and p == "ɹ" and k + 1 < len(labels) and is_vowel(labels[k + 1]):
+            continue                                   # 母音の前の r（brother の br）は R の項目ではない
+        out.append(k)
+    return out
+
+
+def item_letters(word, ph):
+    """綴りのどこがその項目の音か → [[開始, 終了], …]（文字の位置。word は小文字。画面で太字にする所）
+       items.json の 7 項目の単語（226 語）で、全部正しい所になることを確かめてある"""
+    if ph == "BATH":
+        m = re.search(r"au(?=n|gh)|a(?=s|f|th|n|mp|lf)", word)          # ask, path, can't, example, half
+    elif ph in ("LOT", "CLOTH"):
+        m = re.search(r"(?<=w)a|au|o(?![uwo])", word)                    # not, want, because, long
+    elif ph == "GOAT":
+        m = re.search(r"ough|oa|ow|o(?![uo])", word)                      # though, road, know, home
+    elif ph == "R":
+        out = []
+        for m in re.finditer("r", word):
+            rest = word[m.end():]
+            if rest and rest[0] in "aeiouy" and not re.fullmatch(r"e[ds]?", rest):
+                continue                               # 母音の前の r（brother の br）は数えない。more・covered の r は数える
+            a = m.start()
+            while a > 0 and word[a - 1] in "aeiou":   # r の前の母音の文字も含める（first → ir、hours → our）
+                a -= 1
+            out.append([a, m.end() + (1 if re.fullmatch(r"es?", rest) else 0)])   # more・features は e まで
+        return out
+    else:
+        return []
+    return [[m.start(), m.end()]] if m else []
+
+
+def sound_info(word, ph, labels, eff, target):
+    """1 つの単語の「どの音がずれているか」
+         word：単語（小文字）、ph：項目、labels：MFA の音素の並び、
+         eff：音ごとの効き方（sound_effects の effect_logit のその項目の値。＋＝その音が米寄りにしている）、target："uk" / "us"
+       戻り値 {"ph", "eff", "top", "item", "ok", "letters"}
+         top    ：一番、目標から遠ざけている音の番号（目標がイギリスなら、一番米寄りにしている音）
+         ok     ：top がその項目の音で、効き方が SPOT_MIN より大きい → 画面で「この音がずれている」と指してよい
+         item   ：その項目の音の番号（ok なら top。そうでなければ、項目の音のうち一番目標寄りの音。項目の音がなければ None）
+                   目標に近かった単語では、これを「自分の良かった音」として聞かせる
+         letters：綴りのどこがその音か [[開始, 終了], …]"""
+    cand = item_phone_indices(ph, labels)
+    sign = 1.0 if target == "uk" else -1.0                       # 目標から遠ざける向きを＋にそろえる
+    away = [sign * v for v in eff]
+    top = int(np.argmax(away))
+    ok = target == "uk" and top in cand and away[top] > SPOT_MIN
+    item = top if ok else (min(cand, key=lambda k: away[k]) if cand else None)
+    letters = item_letters(word, ph)
+    if ph == "R" and item is not None and len(letters) == len(cand) > 1:
+        letters = [letters[cand.index(item)]]                    # earlier のように r が 2 つあるとき：何番目の r か
+    return {"ph": ph, "eff": [round(float(v), 3) for v in eff], "top": top, "item": item, "ok": bool(ok), "letters": letters}
+
+
+def mark_letters(word, ph):
+    """確認用の表示：ask → [a]sk"""
+    s = word
+    for a, b in reversed(item_letters(word, ph)):
+        s = s[:a] + "[" + s[a:b] + "]" + s[b:]
+    return s
 
 
 # ================================================================
@@ -375,30 +475,62 @@ if not MOCK:
 LOCK = threading.Lock()                            # MFA と GPU は 1 つずつ順番に使う
 
 
+MOCK_PHONE = {"BATH": "æ", "LOT": "ɑ", "CLOTH": "ɑ", "GOAT": "ow", "R": "ɚ", "T": "ɾ", "YOD": "uː"}
+
+
 def score_recording(item, x, sr, target):
     words = tokens(item["text"])
+    phones = {}                                    # 対象語の番号 → 単語の中の音素 [(開始, 終了, 音素), …]
+    effs = {}                                      # 対象語の番号 → 音ごとの効き方（その項目のロジットの差）
     if MOCK:
-        # 試運転：区間は等分、P(米) は録音の中身から決まる適当な数
+        # 試運転：区間は等分、P(米) は録音の中身から決まる適当な数。音素は 3 つに等分した偽物
         dur = len(x) / sr
         spans = [(dur * i / len(words), dur * (i + 1) / len(words)) for i in range(len(words))]
         seed = int(hashlib.md5(x[:: max(1, len(x) // 2000)].tobytes()).hexdigest()[:8], 16)
         rng = np.random.default_rng(seed)
         p_all = {t["i"]: rng.uniform(0.05, 0.95, len(PHENOMENA)) for t in item["targets"]}
+        for t in item["targets"]:
+            s, e = spans[t["i"]]
+            ph = t["ph"][0]
+            cut = np.linspace(s, e, 4)
+            phones[t["i"]] = [(cut[k], cut[k + 1], p) for k, p in enumerate(["k", MOCK_PHONE[ph], "t"])]
+            p = p_all[t["i"]][PHENOMENA.index(ph)]
+            ef = rng.normal(0, 0.2, 3)
+            ef[1] = np.log(p / (1 - p))                # 真ん中の音（項目の音）が効いていることにする
+            if rng.random() < 0.25:                    # ときどき、ほかの音が一番効いていることにする（指さない場合の確認用）
+                ef[0] = ef[1] + 0.5 * np.sign(ef[1])
+            effs[t["i"]] = ef.tolist()
         time.sleep(1.0)
     else:
         x16 = to16k(x, sr)
-        spans = match_words(words, mfa_align(x16, item["text"]))
+        mfa_words, mfa_phones = mfa_align_full(x16, item["text"])
+        spans = match_words(words, mfa_words)
         gain = utterance_gain(x16)
-        p_all = {t["i"]: p_us_of_word(x16, gain, *spans[t["i"]]) for t in item["targets"] if spans[t["i"]]}
+        p_all = {}
+        for t in item["targets"]:
+            sp = spans[t["i"]]
+            if not sp:
+                continue
+            phones[t["i"]] = pin = phones_in(mfa_phones, *sp)
+            if len(t["ph"]) == 1 and len(pin) >= 2:
+                # 音ごとの効き方も出す（全部の音での P(米) は p_us_of_word と同じになる。WavLM は 1 回だけ）
+                eff, p_all[t["i"]] = sound_effects(x16, gain, sp[0], sp[1], pin)
+                if all(e["effect_logit"] is not None for e in eff):
+                    effs[t["i"]] = [e["effect_logit"][PHENOMENA.index(t["ph"][0])] for e in eff]
+            else:
+                p_all[t["i"]] = p_us_of_word(x16, gain, *sp)
 
     out = []
     for t in item["targets"]:
-        r = {"i": t["i"], "w": t["w"], "ph": t["ph"], "span": spans[t["i"]], "p_us": None, "score": None}
+        r = {"i": t["i"], "w": t["w"], "ph": t["ph"], "span": spans[t["i"]], "p_us": None, "score": None,
+             "phones": [[round(float(s), 3), round(float(e), 3), p] for s, e, p in phones.get(t["i"], [])]}
         if t["i"] in p_all:
             p = p_all[t["i"]]
             r["p_us"] = {ph: float(p[PHENOMENA.index(ph)]) for ph in t["ph"]}
             # 目標への近さ：目標がアメリカなら P(米)、イギリスなら 1 − P(米)
             r["score"] = {ph: (v if target == "us" else 1.0 - v) for ph, v in r["p_us"].items()}
+            if t["i"] in effs:
+                r["sound"] = sound_info(t["w"], t["ph"][0], [p for _, _, p in phones[t["i"]]], effs[t["i"]], target)
         out.append(r)
     return out
 
@@ -663,6 +795,9 @@ if __name__ == "__main__":
     for s_ in TEST:
         print(f"本番 {s_['id']}：対象語 {', '.join(t['w'] + '(' + '・'.join(t['ph']) + ')' for t in s_['targets'])}")
     build_practice()
+    spot_words = sorted({(t["w"], t["ph"][0]) for it_ in ITEM_BY_ID.values() for t in it_["targets"]
+                         if len(t["ph"]) == 1 and t["ph"][0] in SPOT_PHONES})
+    print("「この音」を指す単語（[ ] が画面で太字にする所）：" + " ".join(mark_letters(w, ph) for w, ph in spot_words))
     print(f"保存先：{SAVE_DIR}")
     print(f"モデル：{MODEL}（{MODEL_NAME}）{RESULT_DIR}")
     print(f"サーバーを起動しました：http://localhost:{PORT}" + ("　【MOCK：試運転】" if MOCK else ""))
