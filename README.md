@@ -18,7 +18,9 @@
   - Large の判定が遅すぎるときは、`set MODEL=base` で WavLM Base+ の 7 項目のモデル（`target_att_w_per_phenomenon_m0_v3`）に切り替えられる
   - 1 回の判定にかかった秒数は、サーバーの画面と `results.jsonl` の `sec` に出る
 - `train_vocab` を、7 項目で選び直した対象語のうち、発音項目を 1 つだけ含む 226 語にした（5 項目の 180 語はそのまま。GOAT 32 語・CLOTH 14 語を足した）
-- GOAT・CLOTH は、まだ練習の対象にしない（結果だけ表示する）。本番の文に、GOAT・CLOTH の判定する単語が 6 語以上になるように文を足してから、練習する単語を決める
+- 本番の文を 29 文にした：GOAT・CLOTH の判定する単語が 6 語以上になるように、1130 と同じルールで VCTK の文を 7 文足した（s24〜s30）
+- GOAT・CLOTH も練習の対象にした。A の練習する単語は、ほかの音と同じく Stella・Rainbow の文から：GOAT は home、CLOTH は long
+  （no は本番の know と同じ発音なので、練習していない単語との比べのために使わない）
 
 ### 2026_1130 の変更
 

@@ -290,7 +290,7 @@
    "wanted"
   ]
  },
- "_本番の文": "s1〜s8（s3 を除く）は Please call Stella（Speech Accent Archive）と Rainbow Passage の文。VCTK の話者のほぼ全員（英 約 30 人・米 約 20 人）が読んでいる。s9〜s23 は、発音項目ごとの判定する単語が 6 語以上になるように、VCTK の文から 2026_1130 のルールで選んだ文：イングランドとアメリカの両方の話者が読んだ・5〜14 語・2 つ入りの単語と固有名詞を含まない・足りない発音項目から順に、まだ使っていない単語 → 英米の少ない方の読んだ人数が多い → 短い → ABC 順。どの文も英米の母語話者の録音があるので、判定が正しく分かれるかを、その録音で確かめられる。s3 は判定する単語がないので外した",
+ "_本番の文": "s1〜s8（s3 を除く）は Please call Stella（Speech Accent Archive）と Rainbow Passage の文。VCTK の話者のほぼ全員（英 約 30 人・米 約 20 人）が読んでいる。s9〜s23 は、発音項目ごとの判定する単語が 6 語以上になるように、VCTK の文から 2026_1130 のルールで選んだ文：イングランドとアメリカの両方の話者が読んだ・5〜14 語・2 つ入りの単語と固有名詞を含まない・足りない発音項目から順に、まだ使っていない単語 → 英米の少ない方の読んだ人数が多い → 短い → ABC 順。どの文も英米の母語話者の録音があるので、判定が正しく分かれるかを、その録音で確かめられる。s3 は判定する単語がないので外した。s24〜s30 は、発音項目を 7 つにした（2026_1214）ので、GOAT・CLOTH の判定する単語が 6 語以上になるように、同じルールで VCTK の文から足した文（ノートブック 2026_1214_本番の文にGOATとCLOTHを足す）",
  "test": [
   {
    "id": "s1",
@@ -394,24 +394,63 @@
    "id": "s23",
    "text": "It was a lot of hard work, but it wasn't difficult.",
    "source": "VCTK（英 1 人・米 2 人が読んだ文）"
+  },
+  {
+   "id": "s24",
+   "text": "We played them off the pitch.",
+   "source": "VCTK（英 11 人・米 2 人が読んだ文）"
+  },
+  {
+   "id": "s25",
+   "text": "We wanted it left for a wee while.",
+   "source": "VCTK（英 2 人・米 2 人が読んだ文）"
+  },
+  {
+   "id": "s26",
+   "text": "The road was closed for several hours.",
+   "source": "VCTK（英 3 人・米 3 人が読んだ文）"
+  },
+  {
+   "id": "s27",
+   "text": "Because they didn't want to know.",
+   "source": "VCTK（英 1 人・米 1 人が読んだ文）"
+  },
+  {
+   "id": "s28",
+   "text": "I have spoken to head office.",
+   "source": "VCTK（英 5 人・米 1 人が読んだ文）"
+  },
+  {
+   "id": "s29",
+   "text": "Despite the result, it was still a great moment.",
+   "source": "VCTK（英 5 人・米 3 人が読んだ文）"
+  },
+  {
+   "id": "s30",
+   "text": "We came across the first set of bodies.",
+   "source": "VCTK（英 2 人・米 1 人が読んだ文）"
   }
  ],
- "_グループ": "協力者を A・B に分け、練習する本番の単語を入れ替える（単語の難しさで結果が偏らないように）。ここにない本番の単語は、どちらのグループでも練習しない。B の T は、本番の T の単語のうち little（A）の次に学習データに多い waiting。YOD は判定が不安定（正解率 0.70）なので練習の対象にしない（結果は参考として表示する）。GOAT・CLOTH（2026_1214 に追加）は、本番の文の判定する単語が 6 語以上になるように文を足してから、練習する単語を決める（それまでは結果だけ表示し、練習の対象にしない）",
+ "_グループ": "協力者を A・B に分け、練習する本番の単語を入れ替える（単語の難しさで結果が偏らないように）。ここにない本番の単語は、どちらのグループでも練習しない。B の T は、本番の T の単語のうち little（A）の次に学習データに多い waiting。YOD は判定が不安定（正解率 0.70）なので練習の対象にしない（結果は参考として表示する）。GOAT・CLOTH（2026_1214 に追加）の A の練習する単語は、ほかの音と同じく Stella・Rainbow の文の単語から選んだ：GOAT は home（no は、本番の know と同じ発音なので、練習していない単語との比べができなくなるため使わない）、CLOTH は long",
  "practice_words": {
   "A": {
    "BATH": "ask",
    "LOT": "common",
    "R": "brother",
-   "T": "little"
+   "T": "little",
+   "GOAT": "home",
+   "CLOTH": "long"
   },
   "B": {
    "BATH": "path",
    "LOT": "not",
    "R": "first",
-   "T": "waiting"
+   "T": "waiting",
+   "GOAT": "road",
+   "CLOTH": "off"
   }
  },
- "_練習文": "現象ごとに、①練習する本番の単語を含む文 1 つ、②本番にない同じ音の単語を含む文 n_other 個。練習する単語がない現象（YOD）は練習文を作らない",
+ "_練習文": "現象ごとに、①練習する本番の単語を含む文 1 つ、②本番にない同じ音の単語を含む文 n_other 個。練習する単語がない現象（YOD）は練習文を作らない（GOAT・CLOTH は 2026_1214 から練習する）",
  "n_other": 1,
  "fallback": {
   "_説明": "VCTK が見つからないとき（試運転など）に使う文。お手本はない",
@@ -423,7 +462,11 @@
    "brother": "My brother lives in a small town.",
    "first": "This was the first time I saw it.",
    "little": "We need a little more time to decide.",
-   "waiting": "We are waiting for the bus."
+   "waiting": "We are waiting for the bus.",
+   "home": "She stayed at home all day.",
+   "long": "It took a long time to finish.",
+   "road": "The road was very quiet.",
+   "off": "Please turn off the light."
   },
   "other": {
    "BATH": [
@@ -437,6 +480,12 @@
    ],
    "T": [
     "The city is busy at night."
+   ],
+   "GOAT": [
+    "We will go there soon."
+   ],
+   "CLOTH": [
+    "The song was very strong."
    ]
   }
  }
