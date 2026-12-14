@@ -14,7 +14,7 @@
   "LOT": "o の音（common, not）",
   "R": "母音の後ろの r（brother, first）",
   "T": "母音と弱い母音にはさまれた t（city, little）",
-  "YOD": "new, due の「ュ」（参考）",
+  "YOD": "new, due の「ュ」",
   "GOAT": "「オウ」の音（go, know, home）",
   "CLOTH": "f・s・ng の前の o（long, off, because）"
  },
@@ -431,13 +431,14 @@
    "source": "VCTK（英 2 人・米 1 人が読んだ文）"
   }
  ],
- "_グループ": "協力者を A・B に分け、練習する本番の単語を入れ替える（単語の難しさで結果が偏らないように）。ここにない本番の単語は、どちらのグループでも練習しない。B の T は、本番の T の単語のうち little（A）の次に学習データに多い waiting。YOD は判定が不安定（正解率 0.70）なので練習の対象にしない（結果は参考として表示する）。GOAT・CLOTH（2026_1214 に追加）の A の練習する単語は、ほかの音と同じく Stella・Rainbow の文の単語から選んだ：GOAT は home（no は、本番の know と同じ発音なので、練習していない単語との比べができなくなるため使わない）、CLOTH は long",
+ "_グループ": "協力者を A・B に分け、練習する本番の単語を入れ替える（単語の難しさで結果が偏らないように）。ここにない本番の単語は、どちらのグループでも練習しない。B の T は、本番の T の単語のうち little（A）の次に学習データに多い waiting。YOD は 1130 では判定が不安定（正解率 0.70）なので練習の対象にしなかったが、2026_1214 から練習の対象にした（WavLM Large で 0.763 になり、GOAT の 0.752 と同じくらいになったので、同じ基準にした）。YOD の A の練習する単語は during（本番の YOD の単語はどれも VCTK の文にあり、Stella・Rainbow にはない。学習データが一番多い new は、本番の knew と同じ発音なので使わない）。GOAT・CLOTH（2026_1214 に追加）の A の練習する単語は、ほかの音と同じく Stella・Rainbow の文の単語から選んだ：GOAT は home（no は、本番の know と同じ発音なので、練習していない単語との比べができなくなるため使わない）、CLOTH は long",
  "practice_words": {
   "A": {
    "BATH": "ask",
    "LOT": "common",
    "R": "brother",
    "T": "little",
+   "YOD": "during",
    "GOAT": "home",
    "CLOTH": "long"
   },
@@ -446,11 +447,12 @@
    "LOT": "not",
    "R": "first",
    "T": "waiting",
+   "YOD": "due",
    "GOAT": "road",
    "CLOTH": "off"
   }
  },
- "_練習文": "現象ごとに、①練習する本番の単語を含む文 1 つ、②本番にない同じ音の単語を含む文 n_other 個。練習する単語がない現象（YOD）は練習文を作らない（GOAT・CLOTH は 2026_1214 から練習する）",
+ "_練習文": "現象ごとに、①練習する本番の単語を含む文 1 つ、②本番にない同じ音の単語を含む文 n_other 個。練習する単語がない現象は練習文を作らない（2026_1214 から、7 つの音すべてに練習する単語がある）",
  "n_other": 1,
  "fallback": {
   "_説明": "VCTK が見つからないとき（試運転など）に使う文。お手本はない",
@@ -466,7 +468,9 @@
    "home": "She stayed at home all day.",
    "long": "It took a long time to finish.",
    "road": "The road was very quiet.",
-   "off": "Please turn off the light."
+   "off": "Please turn off the light.",
+   "during": "It rained during the night.",
+   "due": "The rent is due today."
   },
   "other": {
    "BATH": [
@@ -486,6 +490,9 @@
    ],
    "CLOTH": [
     "The song was very strong."
+   ],
+   "YOD": [
+    "The students produced a short film."
    ]
   }
  }

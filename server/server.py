@@ -425,7 +425,7 @@ def build_practice():
         for ph in PHENOMENA:
             # ① 練習する本番の単語を含む文
             w = words.get(ph)
-            if not w:                                    # 練習する単語がない現象（YOD）は、練習文を作らない
+            if not w:                                    # 練習する単語がない現象は、練習文を作らない
                 continue
             if w:
                 best = None
