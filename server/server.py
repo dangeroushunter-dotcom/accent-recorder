@@ -179,16 +179,25 @@ def write_wav(path, x, sr):
 # ================================================================
 # MFA で単語の区間を求める
 # ================================================================
-def read_textgrid_words(path):
-    """MFA が出す TextGrid（long 形式）から、words の段の（開始, 終了, 単語）を読む。空白の区間は除く"""
+def read_textgrid_tier(path, kind):
+    """MFA が出す TextGrid（long 形式）から、kind（"words" か "phones"）の段の（開始, 終了, 文字）を読む。空白の区間は除く"""
     txt = Path(path).read_text(encoding="utf-8")
     for block in re.split(r"\n\s*item \[\d+\]:", txt)[1:]:
         m = re.search(r'name = "([^"]*)"', block)
-        if not m or not m.group(1).endswith("words"):
+        if not m or not m.group(1).endswith(kind):
             continue
         iv = re.findall(r'xmin = ([-\d.eE+]+)\s*\n\s*xmax = ([-\d.eE+]+)\s*\n\s*text = "((?:[^"]|"")*)"', block)
         return [(float(a), float(b), t.replace('""', '"')) for a, b, t in iv if t.strip()]
-    raise ValueError("TextGrid に words の段がありません")
+    raise ValueError(f"TextGrid に {kind} の段がありません")
+
+
+def read_textgrid_words(path):
+    return read_textgrid_tier(path, "words")
+
+
+def phones_in(phones, start, end):
+    """単語の区間（start〜end 秒）の中の音素：真ん中の時刻が区間の中にあるもの [(開始, 終了, 音素), …]"""
+    return [(s, e, p) for s, e, p in phones if start <= (s + e) / 2 < end]
 
 
 def mfa_align(wave16, text):
@@ -298,6 +307,63 @@ if not MOCK:
 
     def p_us_of_word(wave16, gain, start, end):
         return p_of_features(features_of_word(wave16, gain, start, end))
+
+    def frame_times(start, n_frames):
+        """特徴量の各フレームの真ん中の時刻（秒）。WavLM のフレームは 20 ms ごと（320 サンプル）、窓は 400 サンプル"""
+        s = max(0, int(round((start - MARGIN) * 16000)))
+        return (s + 320 * np.arange(n_frames) + 200) / 16000
+
+    @torch.inference_mode()
+    def sound_effects(wave16, gain, start, end, phones):
+        """単語の中の音（音素）ごとに、「その音を抜いて判定し直すと、米っぽさがどれだけ変わるか」を出す（5 fold の平均）
+             effect       ＝ P(米)（全部の音） − P(米)（その音を抜いたとき）
+             effect_logit ＝ 同じことを、シグモイドの前の値（ロジット）で。P(米) が 0 や 1 に近いと
+                             P(米) の差は小さく出てしまうので、どの音が一番効いているかを比べるときはこちらを使う
+             ＋：その音が米寄りにしている（抜くと米っぽさが下がる）／ −：その音が英寄りにしている
+           「抜く」：その音の区間のフレームを attention pooling から外す（残りのフレームの重みを足して 1 に直す）
+           phones：単語の区間の中の MFA の音素 [(開始, 終了, 音素), …]（phones_in で取り出したもの）
+           戻り値：[{"phone", "start", "end", "effect": [現象ごと], "effect_logit": [現象ごと]}, …]、全部の音での P(米)
+           1 つの音だけの単語は、抜くと何も残らないので effect は None"""
+        hs = features_of_word(wave16, gain, start, end)               # [1, 13, T, 次元]
+        n_t = hs.shape[2]
+        tc = frame_times(start, n_t)
+        frames = []
+        for ps, pe, _ in phones:
+            idx = np.where((tc >= ps) & (tc < pe))[0]
+            if len(idx) == 0:                                          # とても短い音：真ん中にいちばん近いフレーム
+                idx = np.array([int(np.argmin(np.abs(tc - (ps + pe) / 2)))])
+            frames.append(torch.as_tensor(idx, device=hs.device))
+        lg_all, lg_wo = [], []                                         # [fold, 現象]、[fold, 音, 現象]
+        for m in CLASSIFIERS:                                          # forward と同じ計算を、途中で分けてする
+            w = torch.softmax(m.layer_w, dim=0)
+            h = m.ffn((w[None, :, None, None] * hs).sum(dim=1))[0]     # [T, 256]
+            score = m.att(h).squeeze(-1)                               # [T]（attention の重みの元）
+
+            def logit(keep):
+                a = torch.softmax(score.masked_fill(~keep, float("-inf")), dim=0)
+                return m.heads((a.unsqueeze(-1) * h).sum(dim=0)).cpu().numpy()
+
+            full = torch.ones(n_t, dtype=torch.bool, device=hs.device)
+            lg_all.append(logit(full))
+            row = []
+            for idx in frames:
+                keep = full.clone()
+                keep[idx] = False
+                row.append(logit(keep) if bool(keep.any()) else np.full(len(PHENOMENA), np.nan))
+            lg_wo.append(row)
+        sig = lambda z: 0.5 * (1.0 + np.tanh(z / 2.0))                 # シグモイド（大きな値でもあふれない書き方）
+        lg_all = np.array(lg_all)                                      # [fold, 現象]
+        p_all = sig(lg_all).mean(axis=0)
+        out = []
+        for i, (ps, pe, ph) in enumerate(phones):
+            wo = np.array([r[i] for r in lg_wo])                       # [fold, 現象]
+            if np.isnan(wo).any():
+                eff = eff_lg = None
+            else:
+                eff = (p_all - sig(wo).mean(axis=0)).tolist()
+                eff_lg = (lg_all - wo).mean(axis=0).tolist()
+            out.append({"phone": ph, "start": ps, "end": pe, "effect": eff, "effect_logit": eff_lg})
+        return out, p_all
 
     def to16k(x, sr):
         return x if sr == 16000 else librosa.resample(x, orig_sr=sr, target_sr=16000)
