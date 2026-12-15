@@ -186,10 +186,11 @@ const ATTEMPTS = 2;              // 練習文 1 つあたりの録音の回数�
 const PASS = 0.5;                // 目標への近さがこれ未満の音を練習する
 const N_PHEN = 2;                // 練習する音の数（全員同じ。目標から遠い順にこの数だけ）
 const GOOD = 0.65;               // 練習で、対象語が全部これ以上なら「目標に近い」と伝える
-// 「あなたの発音」（2026_1214）：練習する音のうち 1 つだけに、自分の録音のどの音がずれているかを出す。
-//   もう 1 つの音は今までどおり（コツとお手本だけ）にして、2 つの音の伸び方を比べる。
-//   どちらの音に出すかは ID の数字で入れ替える（personalOf）
-const PERSONAL = true;
+// 「あなたの発音」（2026_1214）：自分の録音のどの音がずれているかを出す。どの練習する音に出すか：
+//   "all"  ：練習する音すべてに出す（2026_1215 から。協力者が少ないので、全員が両方の音で使えるようにした）
+//   "split"：1 つだけに出し、もう 1 つはコツとお手本だけにして比べる（どちらに出すかは ID の数字で入れ替える）
+//   "none" ：出さない
+const PERSONAL = "all";
 const MAX_YOU = 3;               // 「あなたの発音」に出す、目標から遠かった単語の数
 const PAD = 0.05;                // 録音から音を切り出して鳴らすとき、前後に足す秒数（短すぎて聞き取れないのを防ぐ）
 const QUIET = 0.05, CLIP = 0.99, MAX_SEC = 60;
@@ -222,7 +223,7 @@ const S = {
   plan: [],                      // 練習する文：[{ph, item}]
   pn: 0,                         // 今の練習文の番号
   practice: {},                  // item id → [結果, …]（録音した順）
-  personal: null                 // 「あなたの発音」を出す音（練習する音のうち 1 つ）
+  personal: []                   // 「あなたの発音」を出す音のリスト（personalOf）
 };
 let stage = "pre";
 let screen = "start";            // 今の画面（保存と再開に使う）
@@ -278,7 +279,7 @@ function restore(d) {
     Object.assign(S[k], { n: s.n || 0, attempt: s.attempt || {}, result: s.result || {}, busy: {}, err: s.err || {}, audio: {} });
   }
   S.picked = d.picked || [];
-  S.personal = d.personal || null;
+  S.personal = Array.isArray(d.personal) ? d.personal : (d.personal ? [d.personal] : []);   // 1214 の保存は 1 つだけ（文字）
   S.practice = d.practice || {};
   S.pn = d.pn || 0;
   S.plan = [];
@@ -640,19 +641,22 @@ function showResult(resumed) {
   S.plan = [];
   for (const ph of pick) for (const item of ITEMS.practice[group][ph]) S.plan.push({ ph, item });
   S.picked = pick;
-  S.personal = PERSONAL ? personalOf(pick) : null;
+  S.personal = personalOf(pick);
   $("plan-text").textContent = pick.length
     ? pick.map(ph => ITEMS.names[ph] || ph).join("、") + "（練習する文は全部で " + S.plan.length + " つ。1 つの文につき " + ATTEMPTS + " 回録音します）"
     : "練習する文がありません。";
   if (!resumed) sendLog({ type: "plan", group, phen_scores: m, picked: pick, personal: S.personal, plan: S.plan.map(p => p.item.id) });
   show("s-result");
 }
-// 「あなたの発音」を出す音：練習する音（目標から遠い順）のうち、ID の数字が偶数なら 1 つ目、奇数なら 2 つ目
-//   一番遠い音にばかり出すと、「遠い音ほど伸びやすい」ことと区別できないので、人によって入れ替える
+// 「あなたの発音」を出す音のリスト（PERSONAL で決まる）
+//   "split" のとき：練習する音（目標から遠い順）のうち、ID の数字が偶数なら 1 つ目、奇数なら 2 つ目
+//   （一番遠い音にばかり出すと、「遠い音ほど伸びやすい」ことと区別できないので、人によって入れ替える）
 function personalOf(pick) {
+  if (PERSONAL === "all") return pick.slice();
+  if (PERSONAL !== "split") return [];
   const m = pid.match(/\d+/);
   const n = m ? parseInt(m[0], 10) : Array.from(pid).reduce((s, c) => s + c.charCodeAt(0), 0);
-  return pick[n % 2] || null;
+  return pick[n % 2] ? [pick[n % 2]] : [];
 }
 $("b-to-practice").addEventListener("click", () => {
   if (!S.plan.length) { startRead("post"); return; }
@@ -734,7 +738,7 @@ function renderPrTable(item, tries) {
   tb.appendChild(tr);
 }
 // ================================================================
-// あなたの発音（2026_1214。練習する音のうち S.personal の音だけに出す）
+// あなたの発音（2026_1214。S.personal に入っている音の練習で出す。2026_1215 から、練習する音すべて）
 //   ① 目標から遠かった単語と、そのどの音がずれているか（server.py の sound_info で ok のときだけ、音を指す）
 //      → 自分の録音から、その音だけ・その単語だけを切り出して聞ける。直し方（コツ）も続けて出す
 //      どの音かがはっきりしない単語（ok でない、T・YOD）は、単語だけ言う
@@ -779,7 +783,7 @@ function playBtn(row, label, fn) {
 }
 function renderYou(ph, item, tries) {
   const box = $("pr-you"); box.textContent = "";
-  box.hidden = !(PERSONAL && S.personal === ph);
+  box.hidden = !S.personal.includes(ph);
   if (box.hidden) return;
   const add = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; box.appendChild(e); return e; };
   const log = (o, what) => sendLog({ type: "you_play", item: item.id, ph, word: o.w.w, from: o.src, what });
@@ -860,7 +864,7 @@ $("b-pr-rec").addEventListener("click", () => {
       r.audioUrl = url;
       tries.push(r);
       const allGood = vals.length === r.words.length && vals.every(v => v >= GOOD);
-      const you = S.personal === S.plan[S.pn].ph;
+      const you = S.personal.includes(S.plan[S.pn].ph);
       setMsg($("pr-msg"), "判定しました。目標への近さ（平均）：" + pct(m) + "　" +
         (tries.length < ATTEMPTS
           ? (allGood ? "目標に近いです。" : "") + (you ? "上の「あなたの発音」で自分の録音を聞いて、" : "自分の録音とお手本を聞き比べて、")
