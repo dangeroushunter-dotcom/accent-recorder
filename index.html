@@ -76,8 +76,7 @@
   .you .one { border-top: 1px solid var(--line); padding: 6px 0; }
   .you .one .row { margin: 4px 0; }
   .you .w { font-family: Georgia, "Times New Roman", serif; font-size: 21px; color: var(--ink); }
-  .you .w b { color: var(--warn); text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 3px; }
-  .you .w.good b { color: var(--ok); }
+  .you .w.good { color: var(--ok); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -192,7 +191,7 @@ const GOOD = 0.65;               // 練習で、対象語が全部これ以上�
 //   "none" ：出さない
 const PERSONAL = "all";
 const MAX_YOU = 3;               // 「あなたの発音」に出す、目標から遠かった単語の数
-const PAD = 0.05;                // 録音から音を切り出して鳴らすとき、前後に足す秒数（短すぎて聞き取れないのを防ぐ）
+const PAD = 0.05;                // 録音から単語を切り出して鳴らすとき、前後に足す秒数（MFA の区間が少し短くても切れないように）
 const QUIET = 0.05, CLIP = 0.99, MAX_SEC = 60;
 const NAME_RE = /^[A-Za-z0-9_-]{1,40}$/;
 
@@ -409,8 +408,8 @@ function stopPlay() {
   playId++;
   if (slice) { try { slice.stop(); } catch (e) { /* もう止まっている */ } slice = null; }
 }
-// ---- 録音の一部（単語や、単語の中の 1 つの音）だけを鳴らす（2026_1214）----
-//   s〜e 秒は、サーバーが返す区間（MFA で求めたもの。送った録音の先頭からの秒数）
+// ---- 録音の一部（1 つの単語）だけを鳴らす（2026_1214）----
+//   s〜e 秒は、サーバーが返す単語の区間（MFA で求めたもの。送った録音の先頭からの秒数）
 const decoded = {};              // 録音の URL → 読み込んだ音声（1 回読んだら使い回す）
 let slice = null, playId = 0;
 async function playSlice(url, s, e) {
@@ -738,33 +737,23 @@ function renderPrTable(item, tries) {
   tb.appendChild(tr);
 }
 // ================================================================
-// あなたの発音（2026_1214。S.personal に入っている音の練習で出す。2026_1215 から、練習する音すべて）
-//   ① 目標から遠かった単語と、そのどの音がずれているか（server.py の sound_info で ok のときだけ、音を指す）
-//      → 自分の録音から、その音だけ・その単語だけを切り出して聞ける。直し方（コツ）も続けて出す
-//      どの音かがはっきりしない単語（ok でない、T・YOD）は、単語だけ言う
-//   ② 自分の録音で、目標に一番近かった単語（その音）→ ずれている音と聞き比べる「自分のお手本」
+// あなたの発音（2026_1214。2026_1215 から、練習する音すべてに出す。単語の中のどの音かは言わない）
+//   ① 目標から遠かった単語（その単語だけを、自分の録音から鳴らせる）と、コツ
+//   ② 自分の録音で、目標に一番近かった単語（自分の声の「良い例」として、①と聞き比べる）
 //   練習の録音がまだないときは最初の録音から、あるときはこの文の最新の録音から出す
+//   単語の中の「どの音がずれているか」は出さない（2026_1215）：
+//     モデルが音を指せるのは一部の項目だけで、日本人の発音で正しい音を指すかも確かめていないため。
+//     綴りで「英米で違うのはここ」と示すこともしない（違いがある場所と、その人がずれている場所は同じとは限らないため）
+//     音ごとの効き方はサーバーが計算して results.jsonl に残すので、あとで分析には使える
 // ================================================================
 const otherName = () => target === "uk" ? "アメリカ英語" : "イギリス英語";
 const shownWords = item => item.text.split(/\s+/).filter(w => tokens(w).length);
-// 単語の表示。bold なら、その音の文字（ask の a など）を太字にする
-function wordEl(item, w, bold, cls) {
-  const raw = shownWords(item)[w.i].replace(/’/g, "'").replace(/[^A-Za-z0-9']/g, "");
+const wordText = (item, w) => shownWords(item)[w.i].replace(/[^A-Za-z0-9'’]/g, "");
+function wordEl(item, w, cls) {
   const el = document.createElement("span"); el.className = "w" + (cls ? " " + cls : "");
-  const L = bold && w.sound && raw.length === w.w.length ? w.sound.letters : [];
-  let k = 0;
-  for (const [a, b] of L) {
-    el.appendChild(document.createTextNode(raw.slice(k, a)));
-    const s = document.createElement("b"); s.textContent = raw.slice(a, b); el.appendChild(s);
-    k = b;
-  }
-  el.appendChild(document.createTextNode(raw.slice(k)));
+  el.textContent = wordText(item, w);
   return el;
 }
-const lettersOf = (item, w) => {
-  const raw = shownWords(item)[w.i].replace(/’/g, "'").replace(/[^A-Za-z0-9']/g, "");
-  return w.sound.letters.map(([a, b]) => raw.slice(a, b)).join("・");
-};
 // 自分の録音のうち、その音（ph）の単語：[{w, item, url, src}]（最初の録音と、練習の録音）
 function ownWords(ph) {
   const out = [];
@@ -794,50 +783,37 @@ function renderYou(ph, item, tries) {
                    : ownWords(ph).filter(o => o.src === "pre");
   const far = src.filter(o => o.w.score[ph] < PASS).sort((a, b) => a.w.score[ph] - b.w.score[ph]).slice(0, MAX_YOU);
   add("p", (last ? "いまの録音（" + tries.length + " 回目）" : "最初の録音") + "で、" + targetName() + "から遠かった単語：" + (far.length ? "" : "ありませんでした。"));
-  let pointed = 0, noAudio = false;
+  let noAudio = false;
   for (const o of far) {
     const one = add("div", "", "one");
     const p = document.createElement("p");
-    const ok = !!(o.w.sound && o.w.sound.ok && o.w.phones[o.w.sound.top]);
-    p.appendChild(wordEl(o.item, o.w, ok));
-    p.appendChild(document.createTextNode(ok ? " の「" + lettersOf(o.item, o.w) + "」が、" + otherName() + "寄りです"
-                                               : " が、" + otherName() + "寄りです"));
-    p.appendChild(document.createTextNode("（目標への近さ " + pct(o.w.score[ph]) + "）"));
+    p.appendChild(wordEl(o.item, o.w));
+    p.appendChild(document.createTextNode(" が、" + otherName() + "寄りです（目標への近さ " + pct(o.w.score[ph]) + "）"));
     one.appendChild(p);
-    if (ok) pointed++;
     if (!o.url || !o.w.span) { noAudio = noAudio || !o.url; continue; }
     const row = document.createElement("div"); row.className = "row";
-    if (ok) {
-      const [s, e] = o.w.phones[o.w.sound.top];
-      playBtn(row, "▶ 自分の「" + lettersOf(o.item, o.w) + "」の音", () => { playSlice(o.url, s, e); log(o, "sound"); });
-    }
-    playBtn(row, "▶ 自分の「" + shownWords(o.item)[o.w.i].replace(/[^A-Za-z0-9'’]/g, "") + "」", () => { playSlice(o.url, o.w.span[0], o.w.span[1]); log(o, "word"); });
+    playBtn(row, "▶ 自分の「" + wordText(o.item, o.w) + "」", () => { playSlice(o.url, o.w.span[0], o.w.span[1]); log(o, "word"); });
     one.appendChild(row);
   }
   if (far.length) {
     const p = add("p");
-    const b = document.createElement("b"); b.textContent = pointed ? "直し方：" : "コツ：";
+    const b = document.createElement("b"); b.textContent = "コツ：";
     p.appendChild(b); p.appendChild(document.createTextNode(ITEMS.tips[ph][target]));
   }
   // ② 自分の録音で、目標に一番近かった単語
   const good = ownWords(ph).filter(o => o.url && o.w.span && o.w.score[ph] >= GOOD).sort((a, b) => b.w.score[ph] - a.w.score[ph])[0];
   const one = add("div", "", "one");
   if (good) {
-    const hasSound = !!(good.w.sound && good.w.sound.item != null && good.w.phones[good.w.sound.item]);
     const p = document.createElement("p");
     p.appendChild(document.createTextNode("自分の録音で、" + targetName() + "に一番近かった単語："));
-    p.appendChild(wordEl(good.item, good.w, hasSound, "good"));
+    p.appendChild(wordEl(good.item, good.w, "good"));
     p.appendChild(document.createTextNode("（" + pct(good.w.score[ph]) + "）"));
     one.appendChild(p);
     const row = document.createElement("div"); row.className = "row";
-    if (hasSound) {
-      const [s, e] = good.w.phones[good.w.sound.item];
-      playBtn(row, "▶ 自分の「" + lettersOf(good.item, good.w) + "」の音（良い例）", () => { playSlice(good.url, s, e); log(good, "good_sound"); });
-    }
-    playBtn(row, "▶ 自分の「" + shownWords(good.item)[good.w.i].replace(/[^A-Za-z0-9'’]/g, "") + "」（良い例）", () => { playSlice(good.url, good.w.span[0], good.w.span[1]); log(good, "good_word"); });
+    playBtn(row, "▶ 自分の「" + wordText(good.item, good.w) + "」（良い例）", () => { playSlice(good.url, good.w.span[0], good.w.span[1]); log(good, "good_word"); });
     one.appendChild(row);
     const q = document.createElement("p"); q.className = "small";
-    q.textContent = "ずれている音と、この良い例を聞き比べてください。自分の声でも、" + targetName() + "寄りの音が出せています。";
+    q.textContent = "遠かった単語と、この良い例を聞き比べてください。自分の声でも、" + targetName() + "寄りの発音が出せています。";
     one.appendChild(q);
   } else {
     const q = document.createElement("p"); q.className = "small";
